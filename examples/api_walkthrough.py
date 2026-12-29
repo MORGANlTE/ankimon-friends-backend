@@ -190,7 +190,7 @@ def main() -> int:
     assert st == 200, f"claim_all_gifts failed: {st} {claimed}"
     print(f"[Bob]   POST /v1/gifts/claim -> {st}\n{pp(claimed)}")
 
-    # 5. Update profile (buddy & latest catch), fetch updated state & check hyper/lucky rewards
+    # 5. Update profile (trainer sprite & buddy Pokemon), fetch updated state & check hyper/lucky rewards
     print("\n=== 5. Update Profile, Check State & Hyper/Lucky Rewards ===")
     st, _, prof = api_request(
         "PATCH",
@@ -199,12 +199,6 @@ def main() -> int:
         payload={
             "trainer_sprite": "red-gen3",
             "buddy_pokemon": {"species_id": 197, "name": "Umbreon", "shiny": True, "level": 64},
-            "latest_catch": {
-                "species_id": 150,
-                "name": "Mewtwo",
-                "shiny": False,
-                "caught_at": "2026-12-29T12:00:00Z",
-            },
         },
     )
     assert st == 200, f"update_profile failed: {st} {prof}"

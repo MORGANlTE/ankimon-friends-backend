@@ -44,13 +44,7 @@ impl PowStore {
         if map.len() >= self.max_entries {
             map.retain(|_, seen| now.duration_since(*seen) < ttl);
             if map.len() >= self.max_entries {
-                let evict_count = (self.max_entries / 10).max(1);
-                let mut oldest: Vec<(String, Instant)> =
-                    map.iter().map(|(k, seen)| (k.clone(), *seen)).collect();
-                oldest.sort_by_key(|(_, seen)| *seen);
-                for (old_salt, _) in oldest.into_iter().take(evict_count) {
-                    map.remove(&old_salt);
-                }
+                return false;
             }
         }
 

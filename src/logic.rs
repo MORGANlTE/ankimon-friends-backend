@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{Duration, NaiveDate};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,15 +27,6 @@ pub struct BuddyPokemon {
     #[serde(default)]
     pub shiny: bool,
     pub level: u16,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct LatestCatch {
-    pub species_id: u32,
-    pub name: String,
-    #[serde(default)]
-    pub shiny: bool,
-    pub caught_at: DateTime<Utc>,
 }
 
 pub fn canonical_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
@@ -102,14 +93,6 @@ pub fn validate_buddy_pokemon(mut buddy: BuddyPokemon) -> Result<BuddyPokemon, &
     Ok(buddy)
 }
 
-pub fn validate_latest_catch(mut catch: LatestCatch) -> Result<LatestCatch, &'static str> {
-    if catch.species_id == 0 || catch.species_id > 30_000 {
-        return Err("latest_catch.species_id out of range");
-    }
-    catch.name = validate_pokemon_name(&catch.name)?;
-    Ok(catch)
-}
-
 pub fn validate_invite_code(raw: &str) -> Result<String, &'static str> {
     let normalized = raw.trim().to_uppercase();
     if normalized.len() != INVITE_CODE_LEN
@@ -142,6 +125,37 @@ pub fn advance_friendship_days(
     match last_exchange {
         Some(last) if last >= today_utc => (current_days.max(1), false),
         _ => (current_days + 1, true),
+    }
+}
+
+/// Snapchat-style consecutive daily flame streak: grows +1 on consecutive UTC exchange
+/// days and resets to 1 after a missed day (independent of cumulative friendship tiers).
+pub fn advance_flame_days(
+    current_flames: i32,
+    last_exchange: Option<NaiveDate>,
+    today_utc: NaiveDate,
+) -> i32 {
+    match last_exchange {
+        Some(last) if last >= today_utc => current_flames.max(1),
+        Some(last) if last + Duration::days(1) == today_utc => current_flames.max(0) + 1,
+        _ => 1,
+    }
+}
+
+/// Computes the live flame count and whether the flame is at risk of expiring at UTC midnight
+/// (`flame_at_risk = true` when the pair exchanged yesterday but not yet today).
+pub fn effective_flame_days(
+    stored_flames: i32,
+    last_exchange: Option<NaiveDate>,
+    today_utc: NaiveDate,
+) -> (i32, bool) {
+    if stored_flames <= 0 {
+        return (0, false);
+    }
+    match last_exchange {
+        Some(last) if last >= today_utc => (stored_flames, false),
+        Some(last) if last + Duration::days(1) == today_utc => (stored_flames, true),
+        _ => (0, false),
     }
 }
 
@@ -430,6 +444,7 @@ pub fn hyper_friend_reward_payload() -> Value {
 pub fn lucky_friend_reward_payload() -> Value {
     json!({
         "type": "lucky_charm",
+        "lucky_trade": true,
         "iv_floor": 12,
         "xp_multiplier": 1.5,
         "items": [
@@ -479,6 +494,28 @@ mod tests {
         assert_eq!(advance_friendship_days(5, Some(d1), d2), (6, true));
         // Missing 9 days preserves progress and still advances +1 on the next exchange
         assert_eq!(advance_friendship_days(5, Some(d1), d10), (6, true));
+    }
+
+    #[test]
+    fn daily_flames_grow_consecutively_warn_when_at_risk_and_reset_on_gap() {
+        let d1 = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let d3 = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let d5 = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+
+        // First day starts at 1; same day stays 1; consecutive day increments
+        assert_eq!(advance_flame_days(0, None, d1), 1);
+        assert_eq!(advance_flame_days(1, Some(d1), d1), 1);
+        assert_eq!(advance_flame_days(1, Some(d1), d2), 2);
+        assert_eq!(advance_flame_days(2, Some(d2), d3), 3);
+        // Missing a day resets the flame back to 1 on next exchange
+        assert_eq!(advance_flame_days(3, Some(d3), d5), 1);
+
+        // Live flame readout: safe today, at risk yesterday, expired after >=2 day gap
+        assert_eq!(effective_flame_days(3, Some(d3), d3), (3, false));
+        assert_eq!(effective_flame_days(3, Some(d2), d3), (3, true));
+        assert_eq!(effective_flame_days(3, Some(d1), d3), (0, false));
+        assert_eq!(effective_flame_days(0, Some(d3), d3), (0, false));
     }
 
     #[test]
@@ -548,12 +585,12 @@ mod tests {
         };
         assert!(validate_buddy_pokemon(bad_level).is_err());
 
-        let bad_name = LatestCatch {
+        let bad_name = BuddyPokemon {
             species_id: 25,
             name: "<script>".into(),
             shiny: false,
-            caught_at: Utc::now(),
+            level: 50,
         };
-        assert!(validate_latest_catch(bad_name).is_err());
+        assert!(validate_buddy_pokemon(bad_name).is_err());
     }
 }

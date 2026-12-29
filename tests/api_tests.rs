@@ -501,7 +501,9 @@ async fn enforces_daily_five_gift_send_cap_and_allows_unlimited_claims(db: PgPoo
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn cumulative_tiers_never_reset_and_claimed_gifts_never_grant_free_day(db: PgPool) {
+async fn cumulative_tiers_never_reset_flames_reset_on_gap_and_claimed_gifts_never_grant_free_day(
+    db: PgPool,
+) {
     let app = test_app(db.clone());
     let (alice_id, alice_tok) = register_user(&app, "Alice").await;
     let (bob_id, bob_tok) = register_user(&app, "Bob").await;
@@ -511,10 +513,11 @@ async fn cumulative_tiers_never_reset_and_claimed_gifts_never_grant_free_day(db:
     let b_uuid = Uuid::parse_str(&bob_id).unwrap();
     let (u_a, u_b) = canonical_pair(a_uuid, b_uuid);
 
-    // Seed a 6-day friendship whose last exchange was 10 days ago (missing days must NOT reset it!)
+    // Seed a 6-day friendship with a 6-day flame whose last exchange was 10 days ago:
+    // cumulative friendship_days must stay 6, while live flame_days expires to 0!
     sqlx::query(
         "UPDATE friendships
-         SET streak_days = 6, last_exchange_utc_day = (CURRENT_DATE - 10)
+         SET streak_days = 6, flame_days = 6, last_exchange_utc_day = (CURRENT_DATE - 10)
          WHERE user_a_id = $1 AND user_b_id = $2",
     )
     .bind(u_a)
@@ -522,6 +525,20 @@ async fn cumulative_tiers_never_reset_and_claimed_gifts_never_grant_free_day(db:
     .execute(&db)
     .await
     .unwrap();
+
+    let (_, _, state_before) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(state_before["friends"][0]["friendship_days"], 6);
+    assert_eq!(state_before["friends"][0]["friendship_tier"], "good");
+    assert_eq!(state_before["friends"][0]["flame_days"], 0);
+    assert_eq!(state_before["friends"][0]["flame_at_risk"], false);
 
     // Also seed an ALREADY-CLAIMED gift from Alice to Bob from yesterday (reciprocated_at IS NULL).
     // Regression test for the free streak-day bug: Bob sending today must NOT match that claimed gift!
@@ -549,8 +566,9 @@ async fn cumulative_tiers_never_reset_and_claimed_gifts_never_grant_free_day(db:
     assert_eq!(s_send, StatusCode::CREATED);
     assert_eq!(send_body["friendship_days"], 6);
     assert_eq!(send_body["friendship_tier"], "good");
+    assert_eq!(send_body["flame_days"], 0);
 
-    // When Alice claims Bob's gift, cumulative days advance 6 -> 7 (crossing into Great Friend!)
+    // When Alice claims Bob's gift, cumulative days advance 6 -> 7 (Great Friend!) and flame restarts at 1
     let (s_claim, _, claim_body) = send_json(
         &app,
         Method::POST,
@@ -563,13 +581,72 @@ async fn cumulative_tiers_never_reset_and_claimed_gifts_never_grant_free_day(db:
     assert_eq!(s_claim, StatusCode::OK);
     assert_eq!(claim_body["claimed"][0]["friendship_days"], 7);
     assert_eq!(claim_body["claimed"][0]["friendship_tier"], "great");
+    assert_eq!(claim_body["claimed"][0]["flame_days"], 1);
     assert_eq!(claim_body["claimed"][0]["streak_broken"], false);
+
+    // Move last_exchange_utc_day to yesterday -> flame is still alive (1) and flagged at risk!
+    sqlx::query(
+        "UPDATE friendships
+         SET last_exchange_utc_day = (CURRENT_DATE - 1)
+         WHERE user_a_id = $1 AND user_b_id = $2",
+    )
+    .bind(u_a)
+    .bind(u_b)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let (_, _, state_at_risk) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(state_at_risk["friends"][0]["flame_days"], 1);
+    assert_eq!(state_at_risk["friends"][0]["flame_at_risk"], true);
+
+    // Alice sends and Bob claims on this consecutive day -> flame grows 1 -> 2 and is safe today
+    let (s_send2, _, _) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/send",
+        Some(&alice_tok),
+        None,
+        Some(json!({ "recipient_id": bob_id })),
+    )
+    .await;
+    assert_eq!(s_send2, StatusCode::CREATED);
+
+    let (_, _, claim2) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&bob_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(claim2["claimed"][0]["friendship_days"], 8);
+    assert_eq!(claim2["claimed"][0]["flame_days"], 2);
+
+    let (_, _, state_safe) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(state_safe["friends"][0]["flame_days"], 2);
+    assert_eq!(state_safe["friends"][0]["flame_at_risk"], false);
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes_claimed(
-    db: PgPool,
-) {
+async fn hyper_and_lucky_rewards_claim_cleanup_and_unfriend_cascade(db: PgPool) {
     // 100% Lucky trigger rate for deterministic integration testing
     let app = test_app_custom(db.clone(), 200, 200, 200, 200, 10_000);
     let (alice_id, alice_tok) = register_user(&app, "Alice").await;
@@ -651,6 +728,7 @@ async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes
     )
     .await;
     assert_eq!(claim_lucky_trigger["claimed"][0]["friendship_days"], 101);
+    assert_eq!(claim_lucky_trigger["claimed"][0]["flame_days"], 2);
     assert_eq!(claim_lucky_trigger["claimed"][0]["lucky_unlocked"], true);
 
     // Social state reflects Lucky Friends + 1 unclaimed Hyper + 1 unclaimed Lucky reward
@@ -667,19 +745,7 @@ async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes
     assert_eq!(alice_state["unclaimed_hyper_rewards"], 1);
     assert_eq!(alice_state["unclaimed_lucky_rewards"], 1);
 
-    // Alice unfriends Bob BEFORE either claims their Hyper or Lucky rewards!
-    let (s_del, _, _) = send_json(
-        &app,
-        Method::DELETE,
-        &format!("/v1/friends/{bob_id}"),
-        Some(&alice_tok),
-        None,
-        None,
-    )
-    .await;
-    assert_eq!(s_del, StatusCode::NO_CONTENT);
-
-    // Both Alice AND Bob must STILL be able to claim their earned Hyper + Lucky rewards!
+    // Both Alice and Bob claim their Hyper + Lucky rewards (including lucky_trade flag)
     for tok in [&alice_tok, &bob_tok] {
         let (s_h1, _, h1) =
             send_json(&app, Method::POST, "/v1/hyper/claim", Some(tok), None, None).await;
@@ -693,6 +759,7 @@ async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes
         assert_eq!(s_l1, StatusCode::OK);
         assert_eq!(l1["rewards"].as_array().unwrap().len(), 1);
         assert_eq!(l1["rewards"][0]["reward"]["type"], "lucky_charm");
+        assert_eq!(l1["rewards"][0]["reward"]["lucky_trade"], true);
         assert_eq!(l1["rewards"][0]["reward"]["iv_floor"], 12);
         assert_eq!(l1["rewards"][0]["reward"]["cash"], 150);
 
@@ -704,6 +771,18 @@ async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes
             send_json(&app, Method::POST, "/v1/lucky/claim", Some(tok), None, None).await;
         assert_eq!(l2["rewards"].as_array().unwrap().len(), 0);
     }
+
+    // Once both claim Lucky rewards, is_lucky_friend clears so they can trigger again on a future day
+    let (_, _, alice_after_lucky) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(alice_after_lucky["friends"][0]["is_lucky_friend"], false);
 
     // Age claimed reward rows >30 days and verify batched cleanup removes them
     sqlx::query("UPDATE hyper_friend_rewards SET claimed_at = NOW() - INTERVAL '31 days'")
@@ -718,12 +797,75 @@ async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes
     let stats = cleanup::prune_old_records(&db).await.unwrap();
     assert_eq!(stats.hyper_rewards_deleted, 2);
     assert_eq!(stats.lucky_rewards_deleted, 2);
+
+    // Unfriend check: daily_gifts survive unfriending, while friendship-scoped hyper_friend_rewards cascade-delete
+    let (carol_id, carol_tok) = register_user(&app, "Carol").await;
+    let (dave_id, dave_tok) = register_user(&app, "Dave").await;
+    befriend(&app, &carol_tok, &dave_tok).await;
+    let c_uuid = Uuid::parse_str(&carol_id).unwrap();
+    let d_uuid = Uuid::parse_str(&dave_id).unwrap();
+    let (u_c, u_d) = canonical_pair(c_uuid, d_uuid);
+    sqlx::query(
+        "INSERT INTO hyper_friend_rewards (user_a_id, user_b_id, recipient_id, reward_payload)
+         VALUES ($1, $2, $3, '{\"tier\":\"hyper_friend\"}'::jsonb)",
+    )
+    .bind(u_c)
+    .bind(u_d)
+    .bind(c_uuid)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let (s_g, _, _) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/send",
+        Some(&carol_tok),
+        None,
+        Some(json!({ "recipient_id": dave_id })),
+    )
+    .await;
+    assert_eq!(s_g, StatusCode::CREATED);
+
+    let (s_del, _, _) = send_json(
+        &app,
+        Method::DELETE,
+        &format!("/v1/friends/{dave_id}"),
+        Some(&carol_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s_del, StatusCode::NO_CONTENT);
+
+    // hyper_friend_rewards cascade-deleted on unfriend
+    let (_, _, carol_hyper) = send_json(
+        &app,
+        Method::POST,
+        "/v1/hyper/claim",
+        Some(&carol_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(carol_hyper["rewards"].as_array().unwrap().len(), 0);
+
+    // daily_gifts still survive unfriending and Dave can claim Carol's gift
+    let (s_dave_claim, _, dave_claim) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&dave_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s_dave_claim, StatusCode::OK);
+    assert_eq!(dave_claim["claimed"].as_array().unwrap().len(), 1);
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn profile_update_edits_name_buddy_latest_catch_busts_friend_etag_and_rate_limits(
-    db: PgPool,
-) {
+async fn profile_update_edits_name_buddy_busts_friend_etag_and_rate_limits(db: PgPool) {
     // Allow 2 profile updates per 10-min window for testing
     let app = test_app_custom(db, 200, 2, 200, 200, DEFAULT_LUCKY_CHANCE_BPS);
     let (alice_id, alice_tok) = register_user(&app, "Alice").await;
@@ -747,7 +889,7 @@ async fn profile_update_edits_name_buddy_latest_catch_busts_friend_etag_and_rate
         .unwrap()
         .to_string();
 
-    // Update #1: Alice renames and sets trainer_sprite, buddy_pokemon, and latest_catch
+    // Update #1: Alice renames and sets trainer_sprite and buddy_pokemon (level + shiny)
     let (s1, _, prof1) = send_json(
         &app,
         Method::PATCH,
@@ -762,12 +904,6 @@ async fn profile_update_edits_name_buddy_latest_catch_busts_friend_etag_and_rate
                 "name": "Umbreon",
                 "shiny": true,
                 "level": 64
-            },
-            "latest_catch": {
-                "species_id": 150,
-                "name": "Mewtwo",
-                "shiny": false,
-                "caught_at": "2026-12-29T12:00:00Z"
             }
         })),
     )
@@ -775,9 +911,9 @@ async fn profile_update_edits_name_buddy_latest_catch_busts_friend_etag_and_rate
     assert_eq!(s1, StatusCode::OK);
     assert_eq!(prof1["display_name"], "ChampionAlice");
     assert_eq!(prof1["buddy_pokemon"]["name"], "Umbreon");
-    assert_eq!(prof1["latest_catch"]["species_id"], 150);
+    assert_eq!(prof1["buddy_pokemon"]["level"], 64);
 
-    // Bob's old ETag is invalidated and Bob sees Alice's updated name, buddy, and latest catch
+    // Bob's old ETag is invalidated and Bob sees Alice's updated name and buddy
     let (s_bob, _, bob_state) = send_json(
         &app,
         Method::GET,
@@ -793,7 +929,7 @@ async fn profile_update_edits_name_buddy_latest_catch_busts_friend_etag_and_rate
     assert_eq!(alice_in_bob["display_name"], "ChampionAlice");
     assert_eq!(alice_in_bob["trainer_sprite"], "red-gen3");
     assert_eq!(alice_in_bob["buddy_pokemon"]["shiny"], true);
-    assert_eq!(alice_in_bob["latest_catch"]["name"], "Mewtwo");
+    assert_eq!(alice_in_bob["buddy_pokemon"]["level"], 64);
 
     // Update #2 succeeds; Update #3 hits profile rate limit (429)
     let (s2, _, _) = send_json(

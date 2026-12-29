@@ -1,28 +1,31 @@
 -- ============================================================================
--- Ankimon Social API — Profile Metadata, Cumulative Tiers, Lucky Friends,
---                      and Durable Unclaimed Rewards
+-- Ankimon Social API — Profile Showcase, Cumulative Tiers, Daily Flames,
+--                      and Lucky Friends / Lucky Trades
 -- ============================================================================
 
--- 1. Trainer profile showcase (buddy Pokemon, latest catch, trainer sprite)
+-- 1. Trainer profile showcase (trainer sprite & buddy Pokemon with level/shiny)
 ALTER TABLE social_users
     ADD COLUMN IF NOT EXISTS trainer_sprite VARCHAR(48),
-    ADD COLUMN IF NOT EXISTS buddy_pokemon  JSONB,
-    ADD COLUMN IF NOT EXISTS latest_catch   JSONB;
+    ADD COLUMN IF NOT EXISTS buddy_pokemon  JSONB;
 
--- 2. Lucky-Friend status on friendships (eligible once Hyper-Friend is unlocked)
+-- 2. Snapchat-style consecutive daily flames & Lucky-Friend status on friendships.
+--    `streak_days` holds cumulative friendship days (never resets, drives tiers);
+--    `flame_days` tracks consecutive daily gift-exchange streaks (resets if a day is missed).
 ALTER TABLE friendships
+    ADD COLUMN IF NOT EXISTS flame_days        INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS lucky_unlocked_at TIMESTAMPTZ;
 
--- 3. Do NOT cascade-delete earned Hyper-Friend rewards when unfriending;
---    claimed rewards are pruned cleanly by background maintenance instead.
-ALTER TABLE hyper_friend_rewards
-    DROP CONSTRAINT IF EXISTS fk_hyper_friendship;
+ALTER TABLE friendships
+    DROP CONSTRAINT IF EXISTS chk_flame_non_neg;
+ALTER TABLE friendships
+    ADD CONSTRAINT chk_flame_non_neg CHECK (flame_days >= 0);
 
+-- 3. Cleanup index for already-claimed Hyper-Friend rewards (keeps original ON DELETE CASCADE)
 CREATE INDEX IF NOT EXISTS idx_hyper_rewards_claimed_cleanup
     ON hyper_friend_rewards (claimed_at)
     WHERE claimed_at IS NOT NULL;
 
--- 4. Lucky-Friend rewards (repeatable per Hyper-Friend pair, survive unfriending)
+-- 4. Lucky-Friend / Lucky-Trade rewards (repeatable per Hyper-Friend pair, cascade on unfriend)
 CREATE TABLE IF NOT EXISTS lucky_friend_rewards (
     reward_id      UUID PRIMARY KEY,
     user_a_id      UUID NOT NULL,
@@ -33,6 +36,9 @@ CREATE TABLE IF NOT EXISTS lucky_friend_rewards (
     claimed_at     TIMESTAMPTZ,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
+    CONSTRAINT fk_lucky_friendship
+        FOREIGN KEY (user_a_id, user_b_id)
+        REFERENCES friendships (user_a_id, user_b_id) ON DELETE CASCADE,
     CONSTRAINT chk_lucky_recipient_member
         CHECK (recipient_id = user_a_id OR recipient_id = user_b_id),
     CONSTRAINT chk_lucky_partner_diff

@@ -4,7 +4,7 @@
 
 # Ankimon Friends Backend
 
-Lightweight, zero-PII Rust + PostgreSQL social backend (`ankimon-api`) for [Ankimon](https://github.com/h0tp-ftw/ankimon) — powering trainer profiles, buddy Pokémon & latest catches, invite-only friendships, daily gifts with server-side rewards, cumulative Friendship Tiers, and Lucky Friends.
+Lightweight, zero-PII Rust + PostgreSQL social backend (`ankimon-api`) for [Ankimon](https://github.com/h0tp-ftw/ankimon) — powering trainer profiles, Buddy Pokémon, invite-only friendships, daily gifts with weighted server-side rewards, cumulative Friendship Tiers, Snapchat-style daily flames, and Lucky Friends / Lucky Trades.
 
 <p>
   <img src="https://img.shields.io/badge/Backend-Rust%20%2B%20Axum-f38020" alt="Rust and Axum" />
@@ -29,10 +29,10 @@ Lightweight, zero-PII Rust + PostgreSQL social backend (`ankimon-api`) for [Anki
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.png" />
-  <img src="docs/assets/hero-dark.png" alt="Ankimon Friends Overview, Buddy Pokémon, Latest Catches, Cumulative Tiers, and Lucky Friends" width="100%" />
+  <img src="docs/assets/hero-dark.png" alt="Ankimon Friends Overview, Buddy Pokémon, Daily Flames, Cumulative Tiers, and Lucky Friends" width="100%" />
 </picture>
 
-<sub><b>Friends, Cumulative Tiers, and Lucky Friends.</b> Switch your GitHub appearance to compare dark and light mode.</sub>
+<sub><b>Friends, Daily Flames, Cumulative Tiers, and Lucky Friends.</b> Switch your GitHub appearance to compare dark and light mode.</sub>
 
 </div>
 
@@ -44,18 +44,23 @@ Lightweight, zero-PII Rust + PostgreSQL social backend (`ankimon-api`) for [Anki
 ## Features
 
 - **Zero-PII Authentication:** No emails, passwords, or AnkiWeb credentials. Clients solve a quick SHA-256 Proof-of-Work challenge once on registration and store a 256-bit `Bearer` token locally; the server only stores `SHA-256(pepper ":" token)`.
-- **Trainer Profiles (`PATCH /v1/profile`):** Rate-limited profile updates let trainers edit their display name, trainer sprite, **Buddy Pokémon**, and **Latest Catch** (with shiny support). Accounts remain tied to the trainer's Ankimon profile (no destructive delete endpoint).
+- **Trainer Profiles (`PATCH /v1/profile`):** Rate-limited profile updates let trainers edit their display name, trainer sprite, and **Buddy Pokémon** (species, name, level, and shiny status). Accounts stay tied to the trainer's Ankimon save (no destructive delete endpoint).
 - **Invite-Only Friendships:** Single-use, 24-hour Base32 invite codes (max **5 active invites** per user, max **50 friends**) prevent user enumeration and reject already-friended pairs without wasting invite codes.
 - **Daily Gifts & Per-Friend Status:** Max **5 gifts sent per UTC day** (max 1 per friend per UTC day) with **unlimited claims**. `GET /v1/social/state` reports `gift_sent_today` on every friend so multi-device clients always know who has already received a gift today.
-- **Cumulative Friendship Tiers (Never Reset):** Progress advances at most **+1 day per UTC day** when a gift is claimed or reciprocated — missing a day of Anki never wipes your hard-earned progress back to `0`.
-- **Server-Side Item Rewards & Durable Claims:** Daily gifts, **Hyper-Friend** milestones, and **Lucky-Friend** bonuses roll real basic Ankimon items and Pokédollars on the server. Earned unclaimed rewards survive unfriending and are cleaned up 30 days after claiming.
+- **Cumulative Friendship Tiers + Daily Flames:** Cumulative `friendship_days` advance at most **+1 per UTC day** and **never reset** on missed days, unlocking permanent Pokémon GO-style tiers (**Good → Great → Ultra → Hyper**). Alongside them, Snapchat-style **`flame_days`** track consecutive daily gift exchanges (with `flame_at_risk` when you exchanged yesterday but not yet today) to reward coming back to study every day.
+- **Server-Side Weighted Rewards & Lucky Trades:** Daily gifts, **Hyper-Friend** milestones, and **Lucky-Friend** bonuses roll structured JSON rewards on the server calibrated to Ankimon's economy. Already-sent `daily_gifts` survive unfriending while friendship-scoped Hyper/Lucky rewards cascade with the friendship; claimed rows are pruned after 30 days.
 - **Bandwidth-Friendly Sync:** `GET /v1/social/state` emits `ETag: "v<state_version>-<YYYY-MM-DD>"` and returns `304 Not Modified` when nothing changed.
 
 ---
 
-## Friendship Tiers & Rewards
+## Friendship Tiers, Daily Flames & Rewards
 
-Each friend pair earns at most **+1 cumulative `friendship_days`** per UTC day (on claiming a gift or reciprocating an unclaimed gift). Progress never resets if you miss a day.
+Each friend pair earns at most **+1 cumulative `friendship_days`** per UTC day (on claiming a gift or reciprocating an unclaimed gift). Cumulative tier progress never resets if you miss a day.
+
+In parallel, **`flame_days`** tracks your consecutive daily exchange streak:
+- Exchanges on back-to-back UTC days grow `flame_days` by `+1`.
+- If you exchanged yesterday but haven't exchanged yet today, `GET /v1/social/state` sets `flame_at_risk: true` so the client can show a warning indicator before UTC midnight.
+- Missing a full UTC day resets `flame_days` back to `0` (`1` on the next exchange) without touching your cumulative `friendship_days` or tier.
 
 Reward tables are calibrated to Ankimon's **400-coin daily study cap** and Mart prices — higher tiers keep grounded common rolls (like 100–150¥ or a Poké/Great Ball) while unlocking weighted percentage chances for rare items:
 
@@ -68,13 +73,13 @@ Reward tables are calibrated to Ankimon's **400-coin daily study cap** and Mart 
 
 - **Hyper-Friend One-Time Milestone (`100` days):** Unlocks a one-time bundle of **1× Master Ball + 400¥** (matching 1 day's study cash) for both trainers, plus **Lucky Friends** eligibility.
 
-### Lucky Friends
+### Lucky Friends & Lucky Trades
 
 Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchange on a new UTC day rolls a configurable chance (default **5%** / `LUCKY_CHANCE_BPS=500`) to become **Lucky Friends**:
 
-- Both trainers receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm** (`iv_floor: 12`, `xp_multiplier: 1.5`) plus **1× Ultra Ball** and **150¥**.
+- Both trainers see `is_lucky_friend: true` and receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm / Lucky Trade** boost (`lucky_trade: true`, `iv_floor: 12`, `xp_multiplier: 1.5`) plus **1× Ultra Ball** and **150¥**.
 - Once both friends have claimed their Lucky reward, `is_lucky_friend` resets so the pair can become Lucky Friends again on a future day.
-- Earned unclaimed Hyper and Lucky rewards are **never deleted if a friendship is removed** — they stay claimable until opened, and claimed rows are pruned cleanly 30 days later.
+- Already-sent `daily_gifts` survive unfriending (`ON DELETE CASCADE` applies only to friendship-scoped `hyper_friend_rewards` and `lucky_friend_rewards`), and claimed rows are pruned cleanly 30 days later.
 
 ---
 
@@ -86,12 +91,12 @@ Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchan
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.png" />
     <img src="docs/assets/architecture-dark.png" alt="Ankimon Friends Backend Request and Security Pipeline" width="100%" />
   </picture>
-  <sub><b>Request &amp; Security Pipeline.</b> Stealth client header filtering, bounded non-lockout rate limiters, and deadlock-free sorted UUID locking in PostgreSQL 16.</sub>
+  <sub><b>Request &amp; Security Pipeline.</b> Stealth client header filtering, DDoS-bounded IP &amp; user rate limiters, and deadlock-free sorted UUID locking in PostgreSQL 16.</sub>
 </div>
 
 <br />
 
-- **Bounded, Non-Lockout Rate Limiting:** Enforces **120 req/min** per IP, **60 req/min** per authenticated user, **5 req/hour** per IP on registration, and **15 req/10 min** per user on `PATCH /v1/profile`. In-memory maps stay strictly bounded by pruning expired windows and evicting oldest entries instead of locking out new legitimate trainers.
+- **DDoS-Safe Rate Limiting & Memory Guardrail:** Enforces **120 req/min** per IP (pre-auth), **60 req/min** per authenticated `user_id` (`src/auth.rs`), **5 req/hour** per IP on registration, and **15 req/10 min** per user on `PATCH /v1/profile`. Each in-memory limiter enforces a strict **50,000 simultaneous unique-key ceiling** per window (pruning expired entries and failing closed if saturated) so spoofed/distributed floods cannot OOM the host.
 - **Deadlock-Free Transactions:** Every multi-user transaction acquires `social_users` row locks in canonical ascending UUID order before touching `friend_invites`, `friendships`, or `daily_gifts`.
 - **Batched Maintenance:** Hourly background maintenance prunes expired invites (`>7d`), aged gifts (`>30d`), and already-claimed Hyper/Lucky rewards (`>30d`) in bounded 500-row batches so Postgres never holds long table locks.
 
@@ -145,15 +150,15 @@ All `/v1/*` requests must include:
 | --- | --- | --- | --- | --- |
 | `GET` | `/v1/auth/challenge` | No | Fetch 120s HMAC-signed PoW challenge | `200 OK` |
 | `POST` | `/v1/auth/register` | No | Solve PoW & create trainer account | `201 Created` |
-| `PATCH` | `/v1/profile` | Bearer | Update display name, sprite, buddy Pokémon, or latest catch *(rate-limited)* | `200 OK` |
-| `GET` | `/v1/social/state` | Bearer | Fetch profile, friends, tiers, `gift_sent_today`, pending gifts & rewards (`ETag`) | `200 OK` / `304` |
+| `PATCH` | `/v1/profile` | Bearer | Update display name, sprite, or Buddy Pokémon *(rate-limited)* | `200 OK` |
+| `GET` | `/v1/social/state` | Bearer | Fetch profile, friends, tiers, daily flames, `gift_sent_today`, pending gifts & rewards (`ETag`) | `200 OK` / `304` |
 | `POST` | `/v1/friends/invite` | Bearer | Create 24h single-use invite code (max 5 active) | `201 Created` |
 | `POST` | `/v1/friends/redeem` | Bearer | Redeem invite code to become friends (max 50 friends) | `204 No Content` |
-| `DELETE` | `/v1/friends/{friend_id}` | Bearer | Remove a friendship *(preserves earned unclaimed rewards)* | `204 No Content` |
+| `DELETE` | `/v1/friends/{friend_id}` | Bearer | Remove a friendship *(pending `daily_gifts` survive; friendship rewards cascade)* | `204 No Content` |
 | `POST` | `/v1/gifts/send` | Bearer | Send daily gift with server-rolled loot (max 5/day, 1/friend/day) | `201 Created` |
-| `POST` | `/v1/gifts/claim` | Bearer | Claim all pending gifts (unlimited claims, advances tiers & Lucky rolls) | `200 OK` |
+| `POST` | `/v1/gifts/claim` | Bearer | Claim all pending gifts (unlimited claims, advances tiers, flames & Lucky rolls) | `200 OK` |
 | `POST` | `/v1/hyper/claim` | Bearer | Claim unlocked 100-day Hyper-Friend reward bundles | `200 OK` |
-| `POST` | `/v1/lucky/claim` | Bearer | Claim unlocked Lucky-Friend Charm & bonus item bundles | `200 OK` |
+| `POST` | `/v1/lucky/claim` | Bearer | Claim unlocked Lucky-Friend / Lucky-Trade bundles | `200 OK` |
 
 > `GET /health` is container-internal for Docker `HEALTHCHECK` and returns a bare `404` if reached through a proxy header (`TRUSTED_IP_HEADER`).
 
@@ -172,12 +177,6 @@ All `/v1/*` requests must include:
     "name": "Umbreon",
     "shiny": true,
     "level": 64
-  },
-  "latest_catch": {
-    "species_id": 150,
-    "name": "Mewtwo",
-    "shiny": false,
-    "caught_at": "2026-12-29T12:00:00Z"
   }
 }
 ```
@@ -190,10 +189,11 @@ All `/v1/*` requests must include:
   "tag_code": "1337",
   "trainer_sprite": "red-gen3",
   "buddy_pokemon": { "species_id": 197, "name": "Umbreon", "shiny": true, "level": 64 },
-  "latest_catch": { "species_id": 150, "name": "Mewtwo", "shiny": false, "caught_at": "2026-12-29T12:00:00Z" },
   "streak_days": 104,
   "friendship_days": 104,
   "friendship_tier": "hyper",
+  "flame_days": 19,
+  "flame_at_risk": false,
   "is_hyper_friend": true,
   "is_lucky_friend": true,
   "gift_sent_today": false
