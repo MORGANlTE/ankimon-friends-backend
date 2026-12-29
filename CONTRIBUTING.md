@@ -39,7 +39,7 @@ Alternatively, open the repo in **VS Code Dev Containers** or **GitHub Codespace
   * Daily gifts: max **5 gifts sent per UTC day** per user, max **1 gift per friend per UTC day**, **unlimited claims**, with server-rolled basic Ankimon item / Pokédollar rewards scaled by friendship tier and `gift_sent_today` reported per friend.
   * Cumulative Friendship Tiers & Lucky Friends:
     * Progress advances at most **+1 day per UTC day** when a gift is claimed or an unclaimed gift is reciprocated — missing a day never resets progress to `0`.
-    * Tiers: **Good** (`1–6d`), **Great** (`7–29d`), **Ultra** (`30–99d`), **Hyper** (`100+d`, one-time Master Ball + 3× Rare Candy + 2,500¥ bundle).
+    * Tiers: **Good** (`1–6d`), **Great** (`7–29d`), **Ultra** (`30–99d`), **Hyper** (`100+d`, one-time Master Ball + 400¥ bundle), each with weighted percentage loot tables calibrated to Ankimon's 400-coin daily cap.
     * Once **Hyper Friend**, the first daily exchange rolls a configurable chance (`LUCKY_CHANCE_BPS`, default `500` = 5%) to unlock **Lucky Friends** and grant both trainers a claimable Lucky Charm bundle (`POST /v1/lucky/claim`).
     * Earned unclaimed Hyper and Lucky rewards survive unfriending and are pruned 30 days after being claimed.
   * Bandwidth-friendly polling via `ETag` (`"v<state_version>-<YYYY-MM-DD>"`) and `304 Not Modified`.

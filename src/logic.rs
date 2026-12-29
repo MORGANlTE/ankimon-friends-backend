@@ -169,47 +169,251 @@ pub fn should_trigger_lucky(chance_bps: u16) -> bool {
     rand::thread_rng().gen_range(0..10_000) < chance_bps
 }
 
-/// Server-side basic item / Pokédollar reward roll scaled by cumulative friendship tier.
+#[derive(Debug, Clone, Copy)]
+pub struct WeightedReward {
+    pub weight: u32,
+    pub rarity: &'static str,
+    pub item: Option<&'static str>,
+    pub quantity: u32,
+    pub cash: u32,
+}
+
+// Calibrated against Ankimon's 400 Pokédollar daily study cap and Poké Mart prices
+// (oran/sitrus-berry 80¥, poke-ball/potion 200¥, great-ball 600¥, super-potion 700¥,
+// ultra-ball 800¥, hyper-potion 1,500¥, revive 2,000¥, rare-candy 10,000¥).
+// Every tier's weights sum to 100 so each weight is an exact percentage chance.
+pub const GOOD_GIFT_TABLE: &[WeightedReward] = &[
+    WeightedReward {
+        weight: 35,
+        rarity: "common",
+        item: None,
+        quantity: 0,
+        cash: 50,
+    },
+    WeightedReward {
+        weight: 25,
+        rarity: "common",
+        item: Some("poke-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 20,
+        rarity: "common",
+        item: Some("oran-berry"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 15,
+        rarity: "uncommon",
+        item: Some("potion"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 5,
+        rarity: "uncommon",
+        item: None,
+        quantity: 0,
+        cash: 100,
+    },
+];
+
+pub const GREAT_GIFT_TABLE: &[WeightedReward] = &[
+    WeightedReward {
+        weight: 30,
+        rarity: "common",
+        item: None,
+        quantity: 0,
+        cash: 75,
+    },
+    WeightedReward {
+        weight: 25,
+        rarity: "common",
+        item: Some("poke-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 18,
+        rarity: "common",
+        item: Some("potion"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 12,
+        rarity: "uncommon",
+        item: Some("sitrus-berry"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 10,
+        rarity: "rare",
+        item: Some("great-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 5,
+        rarity: "rare",
+        item: Some("super-potion"),
+        quantity: 1,
+        cash: 0,
+    },
+];
+
+pub const ULTRA_GIFT_TABLE: &[WeightedReward] = &[
+    WeightedReward {
+        weight: 28,
+        rarity: "common",
+        item: None,
+        quantity: 0,
+        cash: 100,
+    },
+    WeightedReward {
+        weight: 22,
+        rarity: "common",
+        item: Some("poke-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 18,
+        rarity: "uncommon",
+        item: Some("great-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 12,
+        rarity: "uncommon",
+        item: Some("sitrus-berry"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 10,
+        rarity: "uncommon",
+        item: Some("super-potion"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 6,
+        rarity: "rare",
+        item: Some("ultra-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 3,
+        rarity: "rare",
+        item: Some("hyper-potion"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 1,
+        rarity: "jackpot",
+        item: Some("rare-candy"),
+        quantity: 1,
+        cash: 0,
+    },
+];
+
+pub const HYPER_GIFT_TABLE: &[WeightedReward] = &[
+    WeightedReward {
+        weight: 25,
+        rarity: "common",
+        item: None,
+        quantity: 0,
+        cash: 150,
+    },
+    WeightedReward {
+        weight: 20,
+        rarity: "common",
+        item: Some("great-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 18,
+        rarity: "common",
+        item: Some("sitrus-berry"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 15,
+        rarity: "uncommon",
+        item: Some("super-potion"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 12,
+        rarity: "rare",
+        item: Some("ultra-ball"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 5,
+        rarity: "rare",
+        item: Some("hyper-potion"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 3,
+        rarity: "rare",
+        item: Some("revive"),
+        quantity: 1,
+        cash: 0,
+    },
+    WeightedReward {
+        weight: 2,
+        rarity: "jackpot",
+        item: Some("rare-candy"),
+        quantity: 1,
+        cash: 0,
+    },
+];
+
+pub fn gift_table_for_days(friendship_days: i32) -> &'static [WeightedReward] {
+    match friendship_tier(friendship_days) {
+        "hyper" => HYPER_GIFT_TABLE,
+        "ultra" => ULTRA_GIFT_TABLE,
+        "great" => GREAT_GIFT_TABLE,
+        _ => GOOD_GIFT_TABLE,
+    }
+}
+
+/// Server-side weighted item / Pokédollar reward roll scaled by cumulative friendship tier.
 pub fn roll_daily_gift_reward(friendship_days: i32) -> Value {
     let mut rng = rand::thread_rng();
-    let pool: &[(Option<&str>, u32, u32)] = match friendship_tier(friendship_days) {
-        "hyper" => &[
-            (Some("ultra-ball"), 2, 0),
-            (Some("ultra-ball"), 3, 0),
-            (Some("hyper-potion"), 2, 0),
-            (Some("sitrus-berry"), 3, 0),
-            (Some("rare-candy"), 1, 0),
-            (None, 0, 750),
-        ],
-        "ultra" => &[
-            (Some("ultra-ball"), 1, 0),
-            (Some("ultra-ball"), 2, 0),
-            (Some("hyper-potion"), 1, 0),
-            (Some("sitrus-berry"), 2, 0),
-            (None, 0, 500),
-        ],
-        "great" => &[
-            (Some("great-ball"), 2, 0),
-            (Some("super-potion"), 1, 0),
-            (Some("super-potion"), 2, 0),
-            (Some("oran-berry"), 3, 0),
-            (None, 0, 300),
-        ],
-        _ => &[
-            (Some("poke-ball"), 2, 0),
-            (Some("poke-ball"), 3, 0),
-            (Some("potion"), 1, 0),
-            (Some("oran-berry"), 2, 0),
-            (None, 0, 150),
-        ],
-    };
+    let table = gift_table_for_days(friendship_days);
+    let total_weight: u32 = table.iter().map(|entry| entry.weight).sum();
+    let mut roll = rng.gen_range(0..total_weight);
 
-    let (item, quantity, cash) = pool[rng.gen_range(0..pool.len())];
+    let mut chosen = table[0];
+    for entry in table {
+        if roll < entry.weight {
+            chosen = *entry;
+            break;
+        }
+        roll -= entry.weight;
+    }
+
     json!({
         "tier": friendship_tier(friendship_days),
-        "item": item,
-        "quantity": quantity,
-        "cash": cash
+        "rarity": chosen.rarity,
+        "item": chosen.item,
+        "quantity": chosen.quantity,
+        "cash": chosen.cash
     })
 }
 
@@ -217,10 +421,9 @@ pub fn hyper_friend_reward_payload() -> Value {
     json!({
         "tier": "hyper_friend",
         "items": [
-            { "item": "master-ball", "quantity": 1 },
-            { "item": "rare-candy", "quantity": 3 }
+            { "item": "master-ball", "quantity": 1 }
         ],
-        "cash": 2500
+        "cash": 400
     })
 }
 
@@ -228,12 +431,11 @@ pub fn lucky_friend_reward_payload() -> Value {
     json!({
         "type": "lucky_charm",
         "iv_floor": 12,
-        "xp_multiplier": 2.0,
+        "xp_multiplier": 1.5,
         "items": [
-            { "item": "ultra-ball", "quantity": 3 },
-            { "item": "rare-candy", "quantity": 1 }
+            { "item": "ultra-ball", "quantity": 1 }
         ],
-        "cash": 500
+        "cash": 150
     })
 }
 
@@ -293,9 +495,31 @@ mod tests {
     }
 
     #[test]
-    fn server_side_rewards_always_contain_item_or_cash() {
+    fn weighted_reward_tables_sum_to_100_and_grant_item_or_cash() {
+        for (name, table) in [
+            ("good", GOOD_GIFT_TABLE),
+            ("great", GREAT_GIFT_TABLE),
+            ("ultra", ULTRA_GIFT_TABLE),
+            ("hyper", HYPER_GIFT_TABLE),
+        ] {
+            let total: u32 = table.iter().map(|entry| entry.weight).sum();
+            assert_eq!(total, 100, "{name} loot table weights must sum to 100");
+            for entry in table {
+                let has_item = entry.item.is_some() && entry.quantity > 0;
+                let has_cash = entry.cash > 0;
+                assert!(
+                    has_item || has_cash,
+                    "empty loot table entry in {name}: {entry:?}"
+                );
+            }
+        }
+
         for days in [0, 1, 7, 30, 100] {
             let reward = roll_daily_gift_reward(days);
+            assert!(
+                reward["rarity"].is_string(),
+                "missing rarity for days={days}: {reward}"
+            );
             let has_item =
                 reward["item"].is_string() && reward["quantity"].as_u64().unwrap_or(0) > 0;
             let has_cash = reward["cash"].as_u64().unwrap_or(0) > 0;

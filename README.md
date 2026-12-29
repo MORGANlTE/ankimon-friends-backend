@@ -57,18 +57,22 @@ Lightweight, zero-PII Rust + PostgreSQL social backend (`ankimon-api`) for [Anki
 
 Each friend pair earns at most **+1 cumulative `friendship_days`** per UTC day (on claiming a gift or reciprocating an unclaimed gift). Progress never resets if you miss a day.
 
-| Tier | `friendship_tier` | Cumulative Days | Server-Rolled Daily Gift Pool | Milestone / Unlock |
+Reward tables are calibrated to Ankimon's **400-coin daily study cap** and Mart prices — higher tiers keep grounded common rolls (like 100–150¥ or a Poké/Great Ball) while unlocking weighted percentage chances for rare items:
+
+| Tier | `friendship_tier` | Cumulative Days | Common Drops | Rare / Jackpot Odds |
 | --- | --- | --- | --- | --- |
-| **Good Friend** | `good` | `1–6` | 2–3× Poké Ball, Potion, 2× Oran Berry, or 150¥ | Daily gifts & profile showcase |
-| **Great Friend** | `great` | `7–29` | 2× Great Ball, 1–2× Super Potion, 3× Oran Berry, or 300¥ | Upgraded daily loot pool |
-| **Ultra Friend** | `ultra` | `30–99` | 1–2× Ultra Ball, Hyper Potion, 2× Sitrus Berry, or 500¥ | High-tier daily loot pool |
-| **Hyper Friend** | `hyper` | `100+` | 2–3× Ultra Ball, 2× Hyper Potion, 3× Sitrus Berry, Rare Candy, or 750¥ | One-time **Hyper-Friend Bundle** (Master Ball, 3× Rare Candy, 2,500¥) + **Lucky Friends** unlocked |
+| **Good Friend** | `good` | `1–6` | 50¥ (35%), Poké Ball (25%), Oran Berry (20%), Potion (15%) | 100¥ (5%) |
+| **Great Friend** | `great` | `7–29` | 75¥ (30%), Poké Ball (25%), Potion (18%), Sitrus Berry (12%) | Great Ball (10%), Super Potion (5%) |
+| **Ultra Friend** | `ultra` | `30–99` | 100¥ (28%), Poké Ball (22%), Great Ball (18%), Sitrus Berry (12%), Super Potion (10%) | Ultra Ball (6%), Hyper Potion (3%), **Rare Candy (1%)** |
+| **Hyper Friend** | `hyper` | `100+` | 150¥ (25%), Great Ball (20%), Sitrus Berry (18%), Super Potion (15%) | Ultra Ball (12%), Hyper Potion (5%), Revive (3%), **Rare Candy (2%)** |
+
+- **Hyper-Friend One-Time Milestone (`100` days):** Unlocks a one-time bundle of **1× Master Ball + 400¥** (matching 1 day's study cash) for both trainers, plus **Lucky Friends** eligibility.
 
 ### Lucky Friends
 
 Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchange on a new UTC day rolls a configurable chance (default **5%** / `LUCKY_CHANCE_BPS=500`) to become **Lucky Friends**:
 
-- Both trainers receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm** (`iv_floor: 12`, `xp_multiplier: 2.0`) plus **3× Ultra Ball**, **1× Rare Candy**, and **500¥**.
+- Both trainers receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm** (`iv_floor: 12`, `xp_multiplier: 1.5`) plus **1× Ultra Ball** and **150¥**.
 - Once both friends have claimed their Lucky reward, `is_lucky_friend` resets so the pair can become Lucky Friends again on a future day.
 - Earned unclaimed Hyper and Lucky rewards are **never deleted if a friendship is removed** — they stay claimable until opened, and claimed rows are pruned cleanly 30 days later.
 

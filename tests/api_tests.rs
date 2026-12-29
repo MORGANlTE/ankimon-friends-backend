@@ -686,7 +686,7 @@ async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes
         assert_eq!(s_h1, StatusCode::OK);
         assert_eq!(h1["rewards"].as_array().unwrap().len(), 1);
         assert_eq!(h1["rewards"][0]["tier"], "hyper_friend");
-        assert_eq!(h1["rewards"][0]["cash"], 2500);
+        assert_eq!(h1["rewards"][0]["cash"], 400);
 
         let (s_l1, _, l1) =
             send_json(&app, Method::POST, "/v1/lucky/claim", Some(tok), None, None).await;
@@ -694,6 +694,7 @@ async fn unfriend_preserves_unclaimed_hyper_and_lucky_rewards_and_cleanup_prunes
         assert_eq!(l1["rewards"].as_array().unwrap().len(), 1);
         assert_eq!(l1["rewards"][0]["reward"]["type"], "lucky_charm");
         assert_eq!(l1["rewards"][0]["reward"]["iv_floor"], 12);
+        assert_eq!(l1["rewards"][0]["reward"]["cash"], 150);
 
         // Second claim returns empty
         let (_, _, h2) =
