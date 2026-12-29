@@ -45,13 +45,12 @@ impl FromRequestParts<AppState> for AuthUser {
 
         let token_hash = hash_token(&state.token_pepper, raw_token);
 
-        let user_id = sqlx::query_scalar::<_, Uuid>(
-            "SELECT user_id FROM social_users WHERE token_hash = $1",
-        )
-        .bind(&token_hash)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or(AppError::Unauthorized)?;
+        let user_id =
+            sqlx::query_scalar::<_, Uuid>("SELECT user_id FROM social_users WHERE token_hash = $1")
+                .bind(&token_hash)
+                .fetch_optional(&state.db)
+                .await?
+                .ok_or(AppError::Unauthorized)?;
 
         if !state.user_rate_limiter.check(&user_id.to_string()) {
             return Err(AppError::TooManyRequests);

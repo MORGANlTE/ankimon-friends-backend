@@ -19,7 +19,7 @@ pub async fn run_maintenance_loop(db: PgPool, mut shutdown: watch::Receiver<bool
                     tracing::error!(error = ?err, "failed to expire stale streaks");
                 }
                 // Run full table pruning once per hour (every 12th 5-minute tick)
-                if tick_count % 12 == 0 {
+                if tick_count.is_multiple_of(12) {
                     if let Err(err) = prune_old_records(&db).await {
                         tracing::error!(error = ?err, "failed to prune old records");
                     }
@@ -134,12 +134,11 @@ pub async fn expire_stale_streaks(db: &PgPool) -> Result<usize, sqlx::Error> {
 }
 
 pub async fn prune_old_records(db: &PgPool) -> Result<(), sqlx::Error> {
-    let invites_deleted = sqlx::query(
-        "DELETE FROM friend_invites WHERE expires_at < NOW() - INTERVAL '7 days'",
-    )
-    .execute(db)
-    .await?
-    .rows_affected();
+    let invites_deleted =
+        sqlx::query("DELETE FROM friend_invites WHERE expires_at < NOW() - INTERVAL '7 days'")
+            .execute(db)
+            .await?
+            .rows_affected();
 
     let gifts_deleted = sqlx::query(
         "DELETE FROM daily_gifts

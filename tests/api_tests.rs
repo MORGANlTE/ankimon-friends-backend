@@ -12,10 +12,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use ankimon_friends_backend::{
-    build_router, 
-    cleanup, 
-    logic::canonical_pair, 
-    rate_limit::RateLimiter, 
+    build_router, cleanup,
+    logic::canonical_pair,
+    rate_limit::RateLimiter,
     stealth::{has_leading_zero_bits, PowStore},
     AppState,
 };
@@ -35,7 +34,11 @@ fn test_app_with_limits(
         token_pepper: "test-pepper-secret".into(),
         user_rate_limiter: RateLimiter::new(user_limit, Duration::from_secs(60), 10_000),
         ip_rate_limiter: RateLimiter::new(ip_limit, Duration::from_secs(60), 10_000),
-        register_ip_rate_limiter: RateLimiter::new(register_limit, Duration::from_secs(3600), 10_000),
+        register_ip_rate_limiter: RateLimiter::new(
+            register_limit,
+            Duration::from_secs(3600),
+            10_000,
+        ),
         trusted_ip_header: Some("X-Test-IP".into()),
         pow_difficulty_bits: 0, // disabled for general flow tests; tested explicitly below
         pow_store: PowStore::new(10_000),
@@ -51,7 +54,16 @@ async fn send_json(
     if_none_match: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, axum::http::HeaderMap, Value) {
-    send_json_from_ip(app, method, uri, token, if_none_match, body, "198.51.100.10").await
+    send_json_from_ip(
+        app,
+        method,
+        uri,
+        token,
+        if_none_match,
+        body,
+        "198.51.100.10",
+    )
+    .await
 }
 
 async fn send_json_from_ip(
@@ -111,8 +123,15 @@ async fn register_user(app: &axum::Router, name: &str) -> (String, String) {
 }
 
 async fn befriend(app: &axum::Router, tok_a: &str, tok_b: &str) {
-    let (s_inv, _, inv_body) =
-        send_json(app, Method::POST, "/v1/friends/invite", Some(tok_a), None, None).await;
+    let (s_inv, _, inv_body) = send_json(
+        app,
+        Method::POST,
+        "/v1/friends/invite",
+        Some(tok_a),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s_inv, StatusCode::CREATED);
     let code = inv_body["invite_code"].as_str().unwrap().to_string();
 
@@ -189,7 +208,15 @@ async fn invite_friend_gift_etag_and_claim_flow(db: PgPool) {
     let (bob_id, bob_tok) = register_user(&app, "Bob").await;
 
     // 1. ETag returns 304 when unchanged
-    let (s, h, _) = send_json(&app, Method::GET, "/v1/social/state", Some(&bob_tok), None, None).await;
+    let (s, h, _) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&bob_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     let bob_etag = h.get(header::ETAG).unwrap().to_str().unwrap().to_string();
 
@@ -217,8 +244,15 @@ async fn invite_friend_gift_etag_and_claim_flow(db: PgPool) {
     assert_eq!(s_forbid, StatusCode::FORBIDDEN);
 
     // 3. Invite creation, self-redeem rejected, Bob redeems, double-redeem rejected
-    let (s_inv, _, inv_body) =
-        send_json(&app, Method::POST, "/v1/friends/invite", Some(&alice_tok), None, None).await;
+    let (s_inv, _, inv_body) = send_json(
+        &app,
+        Method::POST,
+        "/v1/friends/invite",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s_inv, StatusCode::CREATED);
     let code = inv_body["invite_code"].as_str().unwrap().to_string();
 
@@ -269,9 +303,21 @@ async fn invite_friend_gift_etag_and_claim_flow(db: PgPool) {
     assert_eq!(g1_body["gifts_sent_today"], 1);
     assert_eq!(g1_body["daily_gift_send_cap"], 5);
 
-    let (_, alice_h, _) =
-        send_json(&app, Method::GET, "/v1/social/state", Some(&alice_tok), None, None).await;
-    let alice_etag_before_claim = alice_h.get(header::ETAG).unwrap().to_str().unwrap().to_string();
+    let (_, alice_h, _) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
+    let alice_etag_before_claim = alice_h
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
 
     let (s_g2, _, _) = send_json(
         &app,
@@ -284,8 +330,15 @@ async fn invite_friend_gift_etag_and_claim_flow(db: PgPool) {
     .await;
     assert_eq!(s_g2, StatusCode::CONFLICT);
 
-    let (s_claim, _, claim_body) =
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&bob_tok), None, None).await;
+    let (s_claim, _, claim_body) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&bob_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s_claim, StatusCode::OK);
     assert_eq!(claim_body["claimed"].as_array().unwrap().len(), 1);
     assert_eq!(claim_body["claimed"][0]["sender_id"], alice_id);
@@ -350,8 +403,15 @@ async fn enforces_daily_five_gift_send_cap_and_allows_unlimited_claims(db: PgPoo
         assert_eq!(status, StatusCode::CREATED);
     }
 
-    let (s_claim, _, claim_body) =
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&sender_tok), None, None).await;
+    let (s_claim, _, claim_body) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&sender_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s_claim, StatusCode::OK);
     assert_eq!(claim_body["claimed"].as_array().unwrap().len(), 6);
 }
@@ -412,8 +472,15 @@ async fn streak_breaks_after_24h_unless_reciprocated(db: PgPool) {
     .await
     .unwrap();
 
-    let (s_claim_saved, _, claim_saved) =
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&bob_tok), None, None).await;
+    let (s_claim_saved, _, claim_saved) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&bob_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s_claim_saved, StatusCode::OK);
     assert_eq!(claim_saved["claimed"][0]["new_streak"], 11);
     assert_eq!(claim_saved["claimed"][0]["streak_broken"], false);
@@ -430,16 +497,30 @@ async fn streak_breaks_after_24h_unless_reciprocated(db: PgPool) {
     .unwrap();
 
     // Live state immediately reports streak = 0 even before Alice claims
-    let (_, _, state_before) =
-        send_json(&app, Method::GET, "/v1/social/state", Some(&alice_tok), None, None).await;
+    let (_, _, state_before) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(state_before["friends"][0]["streak_days"], 0);
 
     // Background maintenance also zeroes it in DB cleanly
     let expired = cleanup::expire_stale_streaks(&db).await.unwrap();
     assert_eq!(expired, 1);
 
-    let (s_claim_late, _, _) =
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&alice_tok), None, None).await;
+    let (s_claim_late, _, _) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s_claim_late, StatusCode::OK);
 }
 
@@ -478,8 +559,15 @@ async fn unfriend_and_hyper_friend_unlock_work_cleanly(db: PgPool) {
     .await;
     assert_eq!(s_send, StatusCode::CREATED);
 
-    let (_, _, claim_body) =
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&bob_tok), None, None).await;
+    let (_, _, claim_body) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&bob_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(claim_body["claimed"][0]["new_streak"], 100);
     assert_eq!(claim_body["claimed"][0]["hyper_unlocked"], true);
 
@@ -519,8 +607,15 @@ async fn unfriend_and_hyper_friend_unlock_work_cleanly(db: PgPool) {
     .await;
     assert_eq!(s_del, StatusCode::NO_CONTENT);
 
-    let (s_claim_after, _, claim_after) =
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&alice_tok), None, None).await;
+    let (s_claim_after, _, claim_after) = send_json(
+        &app,
+        Method::POST,
+        "/v1/gifts/claim",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(s_claim_after, StatusCode::OK);
     assert_eq!(claim_after["claimed"].as_array().unwrap().len(), 1);
 }
@@ -643,8 +738,15 @@ async fn concurrent_invite_redeem_and_gift_claim_are_serialized(db: PgPool) {
     let (bob_id, bob_tok) = register_user(&app, "Bob").await;
     let (_, charlie_tok) = register_user(&app, "Charlie").await;
 
-    let (_, _, inv_body) =
-        send_json(&app, Method::POST, "/v1/friends/invite", Some(&alice_tok), None, None).await;
+    let (_, _, inv_body) = send_json(
+        &app,
+        Method::POST,
+        "/v1/friends/invite",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
     let code = inv_body["invite_code"].as_str().unwrap().to_string();
 
     // Race Bob and Charlie redeeming the exact same invite simultaneously
@@ -689,8 +791,22 @@ async fn concurrent_invite_redeem_and_gift_claim_are_serialized(db: PgPool) {
 
     // Race two claim_all calls for Bob simultaneously -> gift must only be claimed once total
     let ((sc1, _, b1), (sc2, _, b2)) = tokio::join!(
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&bob_tok), None, None),
-        send_json(&app, Method::POST, "/v1/gifts/claim", Some(&bob_tok), None, None),
+        send_json(
+            &app,
+            Method::POST,
+            "/v1/gifts/claim",
+            Some(&bob_tok),
+            None,
+            None
+        ),
+        send_json(
+            &app,
+            Method::POST,
+            "/v1/gifts/claim",
+            Some(&bob_tok),
+            None,
+            None
+        ),
     );
     assert_eq!(sc1, StatusCode::OK);
     assert_eq!(sc2, StatusCode::OK);
@@ -731,8 +847,15 @@ async fn enforces_50_friend_cap_and_allows_adding_after_unfriend(db: PgPool) {
     .unwrap();
 
     // 51st friend rejected with 409
-    let (_, _, inv) =
-        send_json(&app, Method::POST, "/v1/friends/invite", Some(&alice_tok), None, None).await;
+    let (_, _, inv) = send_json(
+        &app,
+        Method::POST,
+        "/v1/friends/invite",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
     let code = inv["invite_code"].as_str().unwrap().to_string();
 
     let (s_full, _, _) = send_json(

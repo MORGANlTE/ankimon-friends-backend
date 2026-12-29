@@ -61,7 +61,10 @@ pub fn issue_challenge(pepper: &str, difficulty_bits: u8) -> (String, i64) {
 
     let payload = format!("pow:{salt}:{expires_ts}:{difficulty_bits}");
     let sig = hex::encode(hmac_sha256(pepper.as_bytes(), payload.as_bytes()));
-    (format!("{salt}:{expires_ts}:{difficulty_bits}:{sig}"), expires_ts)
+    (
+        format!("{salt}:{expires_ts}:{difficulty_bits}:{sig}"),
+        expires_ts,
+    )
 }
 
 /// Verifies challenge signature, expiry, leading zero bits of `SHA-256("{challenge}:{nonce}")`,

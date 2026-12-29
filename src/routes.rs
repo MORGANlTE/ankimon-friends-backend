@@ -20,11 +20,10 @@ use crate::{
     error::AppError,
     logic::{
         canonical_pair, generate_invite_code, generate_tag_code, next_streak,
-        validate_display_name, validate_invite_code, DAILY_GIFT_SEND_CAP,
-        GIFT_STREAK_WINDOW_HOURS, HYPER_FRIEND_DAYS, MAX_ACTIVE_INVITES, MAX_FRIENDS,
+        validate_display_name, validate_invite_code, DAILY_GIFT_SEND_CAP, GIFT_STREAK_WINDOW_HOURS,
+        HYPER_FRIEND_DAYS, MAX_ACTIVE_INVITES, MAX_FRIENDS,
     },
-    stealth,
-    AppState,
+    stealth, AppState,
 };
 
 /// Internal health endpoint (returns silent 404 if reached through a proxy/tunnel).
@@ -451,13 +450,11 @@ pub async fn remove_friend(
 
     lock_users_sorted(&mut tx, &[a, b]).await?;
 
-    let deleted = sqlx::query(
-        "DELETE FROM friendships WHERE user_a_id = $1 AND user_b_id = $2",
-    )
-    .bind(a)
-    .bind(b)
-    .execute(&mut *tx)
-    .await?;
+    let deleted = sqlx::query("DELETE FROM friendships WHERE user_a_id = $1 AND user_b_id = $2")
+        .bind(a)
+        .bind(b)
+        .execute(&mut *tx)
+        .await?;
 
     if deleted.rows_affected() == 0 {
         return Err(AppError::NotFound("friendship not found"));
@@ -868,10 +865,12 @@ async fn lock_users_sorted(
     if sorted.is_empty() {
         return Ok(());
     }
-    sqlx::query("SELECT user_id FROM social_users WHERE user_id = ANY($1) ORDER BY user_id FOR UPDATE")
-        .bind(&sorted)
-        .fetch_all(&mut **tx)
-        .await?;
+    sqlx::query(
+        "SELECT user_id FROM social_users WHERE user_id = ANY($1) ORDER BY user_id FOR UPDATE",
+    )
+    .bind(&sorted)
+    .fetch_all(&mut **tx)
+    .await?;
     Ok(())
 }
 

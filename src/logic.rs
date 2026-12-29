@@ -12,7 +12,11 @@ const INVITE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // unambiguo
 const INVITE_CODE_LEN: usize = 10;
 
 pub fn canonical_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
-    if a < b { (a, b) } else { (b, a) }
+    if a < b {
+        (a, b)
+    } else {
+        (b, a)
+    }
 }
 
 pub fn validate_display_name(raw: &str) -> Result<String, &'static str> {

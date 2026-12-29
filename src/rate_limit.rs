@@ -64,7 +64,12 @@ pub fn extract_client_ip(
     if let Some(header_name) = trusted_header {
         if let Some(val) = headers.get(header_name).and_then(|v| v.to_str().ok()) {
             // Take the leftmost IP if a comma-separated header (e.g. X-Forwarded-For) is configured
-            if let Some(ip) = val.split(',').next().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(ip) = val
+                .split(',')
+                .next()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 return ip.to_string();
             }
         }
@@ -78,10 +83,10 @@ pub fn extract_client_ip(
 /// Runs before authentication on all `/v1/*` routes so invalid tokens cannot hammer Postgres.
 pub async fn global_ip_rate_limit(
     State(state): State<AppState>,
-    connect_info: Option<ConnectInfo<SocketAddr>>,
     req: Request,
     next: Next,
 ) -> Response {
+    let connect_info = req.extensions().get::<ConnectInfo<SocketAddr>>().copied();
     let ip = extract_client_ip(
         req.headers(),
         connect_info,
@@ -96,10 +101,10 @@ pub async fn global_ip_rate_limit(
 /// Strict per-IP rate limit specifically for unauthenticated `POST /v1/auth/register`.
 pub async fn register_ip_rate_limit(
     State(state): State<AppState>,
-    connect_info: Option<ConnectInfo<SocketAddr>>,
     req: Request,
     next: Next,
 ) -> Response {
+    let connect_info = req.extensions().get::<ConnectInfo<SocketAddr>>().copied();
     let ip = extract_client_ip(
         req.headers(),
         connect_info,
