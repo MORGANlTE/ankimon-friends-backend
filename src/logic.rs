@@ -13,8 +13,8 @@ pub const GREAT_FRIEND_DAYS: i32 = 7;
 pub const ULTRA_FRIEND_DAYS: i32 = 30;
 pub const HYPER_FRIEND_DAYS: i32 = 100;
 
-/// Default Lucky-Friend trigger chance on the first daily exchange between Hyper Friends
-/// (500 basis points = 5.00%). Configurable via `LUCKY_CHANCE_BPS`.
+/// Lucky-Friend trigger chance on the first daily exchange between Hyper Friends
+/// (500 basis points = 5.00%).
 pub const DEFAULT_LUCKY_CHANCE_BPS: u16 = 500;
 
 const INVITE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // unambiguous Base32

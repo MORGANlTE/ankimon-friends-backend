@@ -75,7 +75,7 @@ Reward tables are calibrated for **~5 gifts received/day** against Ankimon's **4
 
 ### Lucky Friends & Lucky Trades
 
-Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchange on a new UTC day rolls a configurable chance (default **5%** / `LUCKY_CHANCE_BPS=500`) to become **Lucky Friends**:
+Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchange on a new UTC day rolls a **5%** chance (`DEFAULT_LUCKY_CHANCE_BPS = 500` in `src/logic.rs`) to become **Lucky Friends**:
 
 - Both trainers see `is_lucky_friend: true` and receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm / Lucky Trade** boost (`lucky_trade: true`, `iv_floor: 12`, `xp_multiplier: 1.5`) plus **1× Ultra Ball** and **50–100¥**.
 - Once both friends have claimed their Lucky reward, `is_lucky_friend` resets so the pair can become Lucky Friends again on a future day.
@@ -225,7 +225,6 @@ All `/v1/*` requests must include:
 | `TRUSTED_IP_HEADER` | *(none)* | Reverse proxy IP header (`CF-Connecting-IP` behind Cloudflare) |
 | `POW_DIFFICULTY_BITS` | `18` | Leading zero bits required for registration (`0` disables PoW) |
 | `ANKIMON_CLIENT_HEADER` | *(none)* | Expected `X-Ankimon-Client` value (`404` on mismatch) |
-| `LUCKY_CHANCE_BPS` | `500` | Lucky-Friend daily trigger chance in basis points (`500` = 5%, `10000` = 100%) |
 
 ---
 

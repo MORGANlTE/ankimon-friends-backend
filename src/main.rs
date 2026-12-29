@@ -30,11 +30,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let lucky_chance_bps: u16 = std::env::var("LUCKY_CHANCE_BPS")
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .map(|v: u16| v.min(10_000))
-        .unwrap_or(DEFAULT_LUCKY_CHANCE_BPS);
 
     let db = PgPoolOptions::new()
         .max_connections(20)
@@ -71,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pow_difficulty_bits,
         pow_store: PowStore::new(50_000),
         required_client_header,
-        lucky_chance_bps,
+        lucky_chance_bps: DEFAULT_LUCKY_CHANCE_BPS,
     };
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;

@@ -38,7 +38,6 @@ services:
       TRUSTED_IP_HEADER: ${TRUSTED_IP_HEADER:-}
       POW_DIFFICULTY_BITS: ${POW_DIFFICULTY_BITS:-10}
       ANKIMON_CLIENT_HEADER: ${ANKIMON_CLIENT_HEADER:-dev-local}
-      LUCKY_CHANCE_BPS: ${LUCKY_CHANCE_BPS:-500}
     networks:
       - db_internal
       - tunnel_net
