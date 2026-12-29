@@ -2,7 +2,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use ankimon_friends_backend::{
-    build_router, cleanup, rate_limit::RateLimiter, stealth::PowStore, AppState,
+    build_router, cleanup, logic::DEFAULT_LUCKY_CHANCE_BPS, rate_limit::RateLimiter,
+    stealth::PowStore, AppState,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::watch;
@@ -29,6 +30,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let lucky_chance_bps: u16 = std::env::var("LUCKY_CHANCE_BPS")
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .map(|v: u16| v.min(10_000))
+        .unwrap_or(DEFAULT_LUCKY_CHANCE_BPS);
 
     let db = PgPoolOptions::new()
         .max_connections(20)
@@ -55,6 +61,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         token_pepper,
         // Per authenticated user: 60 req / min
         user_rate_limiter: RateLimiter::new(60, Duration::from_secs(60), 50_000),
+        // Per authenticated user for profile updates: 15 updates / 10 min
+        profile_rate_limiter: RateLimiter::new(15, Duration::from_secs(600), 50_000),
         // Per IP (before auth/DB): 120 req / min (allows shared NATs/dorms while blocking token floods)
         ip_rate_limiter: RateLimiter::new(120, Duration::from_secs(60), 50_000),
         // Per IP for account registration: 5 registrations / hour
@@ -63,6 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pow_difficulty_bits,
         pow_store: PowStore::new(50_000),
         required_client_header,
+        lucky_chance_bps,
     };
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;

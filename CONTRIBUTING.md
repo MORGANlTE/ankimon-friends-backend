@@ -30,31 +30,33 @@ Alternatively, open the repo in **VS Code Dev Containers** or **GitHub Codespace
 ### Design Split: Server vs. Anki Add-on (Client)
 * **Handled by the Client (Ankimon Add-on):**
   * Determining when a gift drops during Anki card reviews (max 5 drops/day).
-  * Rolling and granting the actual reward items/XP/encounters for now (`reward` / `reward_payload` is currently returned as an empty `{}` JSON stub until server-side reward RNG is added in a future release).
+  * Applying the server-returned `reward` / `reward_payload` items, Pokédollars, and Lucky Charm buffs to the player's local save.
 * **Handled by the Backend (Source of Truth):**
   * Zero-PII trainer accounts (no emails, no passwords, no cleartext tokens stored — only `SHA-256(pepper ":" bearer_token)`).
+  * Trainer profile showcase (`PATCH /v1/profile`, rate-limited at 15 req/10 min): display name, trainer sprite, Buddy Pokémon, and Latest Catch. Accounts stay tied to Ankimon saves (no account deletion route).
   * Friendships (canonical `(user_a_id < user_b_id)` pairs, max **50 friends** per user).
-  * Single-use 24-hour invite codes (max **5 active invites** per user; prevents user enumeration).
-  * Daily gifts: max **5 gifts sent per UTC day** per user, max **1 gift per friend per UTC day**, **unlimited claims**.
-  * Streaks & Hyper-Friends:
-    * Opening a gift within **24 hours** of sending (or sending a gift back within **24 hours**) preserves/advances the friendship streak (max +1 per UTC day, with UTC-midnight bridging).
-    * If a gift is neither opened nor reciprocated within **24 hours**, the friendship streak resets to `0`.
-    * Reaching a **100-day streak** unlocks **Hyper-Friend** status and creates a one-time claimable reward for both users.
+  * Single-use 24-hour invite codes (max **5 active invites** per user; prevents user enumeration and never consumes an invite if two users are already friends).
+  * Daily gifts: max **5 gifts sent per UTC day** per user, max **1 gift per friend per UTC day**, **unlimited claims**, with server-rolled basic Ankimon item / Pokédollar rewards scaled by friendship tier and `gift_sent_today` reported per friend.
+  * Cumulative Friendship Tiers & Lucky Friends:
+    * Progress advances at most **+1 day per UTC day** when a gift is claimed or an unclaimed gift is reciprocated — missing a day never resets progress to `0`.
+    * Tiers: **Good** (`1–6d`), **Great** (`7–29d`), **Ultra** (`30–99d`), **Hyper** (`100+d`, one-time Master Ball + 3× Rare Candy + 2,500¥ bundle).
+    * Once **Hyper Friend**, the first daily exchange rolls a configurable chance (`LUCKY_CHANCE_BPS`, default `500` = 5%) to unlock **Lucky Friends** and grant both trainers a claimable Lucky Charm bundle (`POST /v1/lucky/claim`).
+    * Earned unclaimed Hyper and Lucky rewards survive unfriending and are pruned 30 days after being claimed.
   * Bandwidth-friendly polling via `ETag` (`"v<state_version>-<YYYY-MM-DD>"`) and `304 Not Modified`.
 
 ### Project Layout
 | Path | Responsibility |
 | --- | --- |
-| `src/main.rs` | Entrypoint, env config, `PgPool` with `5s` statement timeout, background maintenance loop, graceful `SIGTERM` shutdown |
+| `src/main.rs` | Entrypoint, env config (`LUCKY_CHANCE_BPS`, etc.), `PgPool` with `5s` statement timeout, background maintenance loop, graceful `SIGTERM` shutdown |
 | `src/lib.rs` | `AppState` and Axum router / middleware stack |
-| `src/routes.rs` | All HTTP handlers and transactional SQL (locks `social_users` in sorted UUID order to prevent deadlocks) |
-| `src/logic.rs` | Pure domain constants (`MAX_FRIENDS`, `DAILY_GIFT_SEND_CAP`, `HYPER_FRIEND_DAYS`), validation, and streak math |
+| `src/routes.rs` | All HTTP handlers and transactional SQL (locks `social_users` in sorted UUID order before touching any other table) |
+| `src/logic.rs` | Domain constants, validation (`BuddyPokemon`, `LatestCatch`), cumulative tier math, Lucky rolls, and server-side reward pools |
 | `src/auth.rs` | 256-bit hex Bearer token generation, peppered SHA-256 hashing, `AuthUser` extractor |
-| `src/stealth.rs` | Stateless HMAC-SHA256 Proof-of-Work challenges, single-use replay store, `X-Ankimon-Client` middleware, bare `404` fallback |
-| `src/rate_limit.rs` | Bounded-memory fixed-window rate limiters (per-IP before auth/DB + per-user after auth) |
-| `src/cleanup.rs` | Background loop: expires >24h stale streaks every 5 min; prunes old invites (>7d) and gifts (>30d) hourly |
+| `src/stealth.rs` | Stateless HMAC-SHA256 Proof-of-Work challenges, bounded oldest-evicting replay store, `X-Ankimon-Client` middleware, bare `404` fallback |
+| `src/rate_limit.rs` | Bounded-memory, non-lockout fixed-window rate limiters (per-IP before auth/DB, per-user after auth, and per-user profile edits) |
+| `src/cleanup.rs` | Batched hourly maintenance: prunes expired invites (>7d), aged gifts (>30d), and already-claimed Hyper/Lucky rewards (>30d) |
 | `src/error.rs` | `AppError` to HTTP status + `{"error": "..."}` JSON mapping |
-| `migrations/0001_init.sql` | PostgreSQL schema, constraints, and partial indexes (embedded into the binary via `sqlx::migrate!`) |
+| `migrations/` | Numbered PostgreSQL migrations (`0001_init.sql`, `0002_social_extensions.sql`, embedded via `sqlx::migrate!`) |
 | `tests/api_tests.rs` | End-to-end `#[sqlx::test]` integration suite (isolated DB per test) |
 
 ### Middleware & Request Lifecycle
@@ -63,7 +65,7 @@ Every `/v1/*` request passes through layers in this order:
 2. `stealth::require_client_header` — Drops requests missing the configured `X-Ankimon-Client` header with an empty `404` before touching rate limiters or Postgres.
 3. `rate_limit::global_ip_rate_limit` — 120 req/min per IP (uses `TRUSTED_IP_HEADER`, e.g. `CF-Connecting-IP` in production).
 4. `rate_limit::register_ip_rate_limit` (only on `POST /v1/auth/register`) — 5 registrations/hour per IP.
-5. `AuthUser` extractor (on authenticated routes) — Validates `Bearer <64-char hex>`, looks up `token_hash`, enforces 60 req/min per `user_id`.
+5. `AuthUser` extractor (on authenticated routes) — Validates `Bearer <64-char hex>`, looks up `token_hash`, enforces 60 req/min per `user_id` (plus 15 updates/10 min on `PATCH /v1/profile`).
 
 ---
 

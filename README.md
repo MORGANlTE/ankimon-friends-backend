@@ -1,46 +1,123 @@
+<div align="center">
+
+<img src="docs/assets/ankimon-logo.png" alt="Ankimon Logo" width="132" />
+
 # Ankimon Friends Backend
 
-Lightweight, zero-PII Rust + PostgreSQL social backend (`ankimon-api`) for the **Ankimon** Anki add-on. Handles trainer profiles, invite-only friendships, daily gift exchanges, 24-hour streaks, and Hyper-Friend unlocks.
+Lightweight, zero-PII Rust + PostgreSQL social backend (`ankimon-api`) for [Ankimon](https://github.com/h0tp-ftw/ankimon) — powering trainer profiles, buddy Pokémon & latest catches, invite-only friendships, daily gifts with server-side rewards, cumulative Friendship Tiers, and Lucky Friends.
 
-* **Production Endpoint:** `https://ankimon-backend.nozomi-home.art` *(Ankimon add-on clients only — run all development and tests locally)*
-* **Contributor & Architecture Guide:** See [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+<p>
+  <img src="https://img.shields.io/badge/Backend-Rust%20%2B%20Axum-f38020" alt="Rust and Axum" />
+  <img src="https://img.shields.io/badge/Database-PostgreSQL%2016-336791" alt="PostgreSQL 16" />
+  <a href="https://github.com/h0tp-ftw/ankimon/issues/1511"><img src="https://img.shields.io/badge/Tracking-Ankimon%20%231511-3b82f6" alt="Ankimon Issue 1511" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-6366f1" alt="GPL-3.0 License" /></a>
+</p>
+
+<p>
+  <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/quick-start-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/quick-start-light.png" /><img src="docs/assets/buttons/quick-start-dark.png" alt="Quick Start" height="38" /></picture></a>&nbsp;
+  <a href="#features"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/features-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/features-light.png" /><img src="docs/assets/buttons/features-dark.png" alt="Features" height="38" /></picture></a>&nbsp;
+  <a href="#friendship-tiers--rewards"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/mechanics-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/mechanics-light.png" /><img src="docs/assets/buttons/mechanics-dark.png" alt="Mechanics" height="38" /></picture></a>&nbsp;
+  <a href="#architecture"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/architecture-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/architecture-light.png" /><img src="docs/assets/buttons/architecture-dark.png" alt="Architecture" height="38" /></picture></a>&nbsp;
+  <a href="#api-overview"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/api-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/api-light.png" /><img src="docs/assets/buttons/api-dark.png" alt="API" height="38" /></picture></a>&nbsp;
+  <a href="https://github.com/h0tp-ftw/ankimon"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/ankimon-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/ankimon-light.png" /><img src="docs/assets/buttons/ankimon-dark.png" alt="Ankimon" height="38" /></picture></a>&nbsp;
+  <a href="https://discord.gg/eY8jPHZw4z"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/discord-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/discord-light.png" /><img src="docs/assets/buttons/discord-dark.png" alt="Discord" height="38" /></picture></a>&nbsp;
+  <a href="#contributing"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/buttons/contribute-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/assets/buttons/contribute-light.png" /><img src="docs/assets/buttons/contribute-dark.png" alt="Contribute" height="38" /></picture></a>
+</p>
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.png" />
+  <img src="docs/assets/hero-dark.png" alt="Ankimon Friends Overview, Buddy Pokémon, Latest Catches, Cumulative Tiers, and Lucky Friends" width="100%" />
+</picture>
+
+<sub><b>Friends, Cumulative Tiers, and Lucky Friends.</b> Switch your GitHub appearance to compare dark and light mode.</sub>
+
+</div>
+
+> **Production Endpoint:** `https://ankimon-backend.nozomi-home.art` *(Ankimon add-on clients only — run all development, demos, and tests locally).*
+> **Contributor Guide:** See [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
 ---
 
-## Features & Game Rules
+## Features
 
-* **Zero-PII Authentication:** No emails or passwords. Clients receive a 256-bit `Bearer` token on registration; the server only stores `SHA-256(pepper ":" token)`.
-* **Invite-Only Friendships:** Single-use, 24-hour Base32 invite codes (max **5 active invites** per user) prevent user enumeration. Max **50 friends** per user.
-* **Daily Gifts:** Max **5 gifts sent per UTC day** (max 1 per friend per UTC day), with **unlimited claims**.
-* **24-Hour Streak & Reciprocity:** Opening a gift within 24 hours of sending — or sending a gift back within 24 hours — preserves/advances the friendship streak (max +1 per UTC day, bridging UTC midnight). Unopened, unreciprocated gifts older than 24 hours reset the streak to `0`.
-* **Hyper-Friends:** Reaching a **100-day streak** unlocks Hyper-Friend status and grants a one-time claimable reward for both friends.
-* **Client-Side Rewards (v1):** Gift drop odds during Anki reviews and reward contents are currently resolved client-side (`reward` / `reward_payload` is returned as `{}` until server-side RNG is added).
-* **Bandwidth-Friendly Sync:** `GET /v1/social/state` returns `ETag: "v<state_version>-<YYYY-MM-DD>"` and responds with `304 Not Modified` when nothing changed.
-* **Hardened for Self-Hosting:** Proof-of-Work on registration, `X-Ankimon-Client` scanner filter with bare `404` fallback, bounded-memory per-IP & per-user rate limits, 5s Postgres statement timeouts, and isolated Docker networking via Cloudflare Tunnel.
+- **Zero-PII Authentication:** No emails, passwords, or AnkiWeb credentials. Clients solve a quick SHA-256 Proof-of-Work challenge once on registration and store a 256-bit `Bearer` token locally; the server only stores `SHA-256(pepper ":" token)`.
+- **Trainer Profiles (`PATCH /v1/profile`):** Rate-limited profile updates let trainers edit their display name, trainer sprite, **Buddy Pokémon**, and **Latest Catch** (with shiny support). Accounts remain tied to the trainer's Ankimon profile (no destructive delete endpoint).
+- **Invite-Only Friendships:** Single-use, 24-hour Base32 invite codes (max **5 active invites** per user, max **50 friends**) prevent user enumeration and reject already-friended pairs without wasting invite codes.
+- **Daily Gifts & Per-Friend Status:** Max **5 gifts sent per UTC day** (max 1 per friend per UTC day) with **unlimited claims**. `GET /v1/social/state` reports `gift_sent_today` on every friend so multi-device clients always know who has already received a gift today.
+- **Cumulative Friendship Tiers (Never Reset):** Progress advances at most **+1 day per UTC day** when a gift is claimed or reciprocated — missing a day of Anki never wipes your hard-earned progress back to `0`.
+- **Server-Side Item Rewards & Durable Claims:** Daily gifts, **Hyper-Friend** milestones, and **Lucky-Friend** bonuses roll real basic Ankimon items and Pokédollars on the server. Earned unclaimed rewards survive unfriending and are cleaned up 30 days after claiming.
+- **Bandwidth-Friendly Sync:** `GET /v1/social/state` emits `ETag: "v<state_version>-<YYYY-MM-DD>"` and returns `304 Not Modified` when nothing changed.
 
 ---
 
-## Quick Start (Local Dev & Testing)
+## Friendship Tiers & Rewards
+
+Each friend pair earns at most **+1 cumulative `friendship_days`** per UTC day (on claiming a gift or reciprocating an unclaimed gift). Progress never resets if you miss a day.
+
+| Tier | `friendship_tier` | Cumulative Days | Server-Rolled Daily Gift Pool | Milestone / Unlock |
+| --- | --- | --- | --- | --- |
+| **Good Friend** | `good` | `1–6` | 2–3× Poké Ball, Potion, 2× Oran Berry, or 150¥ | Daily gifts & profile showcase |
+| **Great Friend** | `great` | `7–29` | 2× Great Ball, 1–2× Super Potion, 3× Oran Berry, or 300¥ | Upgraded daily loot pool |
+| **Ultra Friend** | `ultra` | `30–99` | 1–2× Ultra Ball, Hyper Potion, 2× Sitrus Berry, or 500¥ | High-tier daily loot pool |
+| **Hyper Friend** | `hyper` | `100+` | 2–3× Ultra Ball, 2× Hyper Potion, 3× Sitrus Berry, Rare Candy, or 750¥ | One-time **Hyper-Friend Bundle** (Master Ball, 3× Rare Candy, 2,500¥) + **Lucky Friends** unlocked |
+
+### Lucky Friends
+
+Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchange on a new UTC day rolls a configurable chance (default **5%** / `LUCKY_CHANCE_BPS=500`) to become **Lucky Friends**:
+
+- Both trainers receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm** (`iv_floor: 12`, `xp_multiplier: 2.0`) plus **3× Ultra Ball**, **1× Rare Candy**, and **500¥**.
+- Once both friends have claimed their Lucky reward, `is_lucky_friend` resets so the pair can become Lucky Friends again on a future day.
+- Earned unclaimed Hyper and Lucky rewards are **never deleted if a friendship is removed** — they stay claimable until opened, and claimed rows are pruned cleanly 30 days later.
+
+---
+
+## Architecture
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.png" />
+    <img src="docs/assets/architecture-dark.png" alt="Ankimon Friends Backend Request and Security Pipeline" width="100%" />
+  </picture>
+  <sub><b>Request &amp; Security Pipeline.</b> Stealth client header filtering, bounded non-lockout rate limiters, and deadlock-free sorted UUID locking in PostgreSQL 16.</sub>
+</div>
+
+<br />
+
+- **Bounded, Non-Lockout Rate Limiting:** Enforces **120 req/min** per IP, **60 req/min** per authenticated user, **5 req/hour** per IP on registration, and **15 req/10 min** per user on `PATCH /v1/profile`. In-memory maps stay strictly bounded by pruning expired windows and evicting oldest entries instead of locking out new legitimate trainers.
+- **Deadlock-Free Transactions:** Every multi-user transaction acquires `social_users` row locks in canonical ascending UUID order before touching `friend_invites`, `friendships`, or `daily_gifts`.
+- **Batched Maintenance:** Hourly background maintenance prunes expired invites (`>7d`), aged gifts (`>30d`), and already-claimed Hyper/Lucky rewards (`>30d`) in bounded 500-row batches so Postgres never holds long table locks.
+
+---
+
+## Quick Start
 
 ### 1. Check Prerequisites (Rust + Docker)
+
 ```bash
 chmod +x scripts/setup.sh scripts/test.sh
 ./scripts/setup.sh
 ```
+
 *(Alternatively, open this repo in VS Code Dev Containers or GitHub Codespaces — `.devcontainer/devcontainer.json` preconfigures everything.)*
 
 ### 2. Run the Full Local Integration Test Suite
-Spins up an ephemeral, RAM-only PostgreSQL container on port `5433`, checks formatting + Clippy, runs all unit and `#[sqlx::test]` integration tests, and cleans up automatically:
+
+Spins up an ephemeral, RAM-only PostgreSQL container on port `5433`, checks `rustfmt` and `clippy -D warnings`, runs all unit and `#[sqlx::test]` integration tests, and cleans up automatically:
 
 ```bash
 ./scripts/test.sh
 ```
 
+### 3. Run Locally & Execute the Python Walkthrough
 
-### 3. Run the API Locally & Execute the Walkthrough Example
 No `.env` file or Cloudflare token is needed for local development:
+
 ```bash
-# Starts Postgres + ankimon-api on [http://127.0.0.1:8080](http://127.0.0.1:8080) (client header: dev-local)
+# Starts Postgres + ankimon-api on http://127.0.0.1:8080 (client header: dev-local)
 docker compose up -d --build
 
 # Run the zero-dependency Python walkthrough against your local server
@@ -55,97 +132,84 @@ docker compose down -v
 ## API Overview
 
 All `/v1/*` requests must include:
-* `User-Agent: Ankimon-Addon/1.0` *(avoid default `Python-urllib/...`)*
-* `X-Ankimon-Client: <value>` *(missing/wrong header returns an empty `404`)*
-* `Authorization: Bearer <64-char-hex-token>` *(required on all routes except `/v1/auth/*`)*
+
+- `User-Agent: Ankimon-Addon/1.0` *(avoid default `Python-urllib/...`)*
+- `X-Ankimon-Client: <value>` *(missing or mismatched header returns an empty `404`)*
+- `Authorization: Bearer <64-char-hex-token>` *(required on all routes except `/v1/auth/*`)*
 
 | Method | Endpoint | Auth | Purpose | Success |
 | --- | --- | --- | --- | --- |
 | `GET` | `/v1/auth/challenge` | No | Fetch 120s HMAC-signed PoW challenge | `200 OK` |
 | `POST` | `/v1/auth/register` | No | Solve PoW & create trainer account | `201 Created` |
-| `GET` | `/v1/social/state` | Bearer | Fetch friends, streaks, pending gifts, quota (`ETag` / `If-None-Match`) | `200 OK` / `304` |
+| `PATCH` | `/v1/profile` | Bearer | Update display name, sprite, buddy Pokémon, or latest catch *(rate-limited)* | `200 OK` |
+| `GET` | `/v1/social/state` | Bearer | Fetch profile, friends, tiers, `gift_sent_today`, pending gifts & rewards (`ETag`) | `200 OK` / `304` |
 | `POST` | `/v1/friends/invite` | Bearer | Create 24h single-use invite code (max 5 active) | `201 Created` |
 | `POST` | `/v1/friends/redeem` | Bearer | Redeem invite code to become friends (max 50 friends) | `204 No Content` |
-| `DELETE` | `/v1/friends/{friend_id}` | Bearer | Remove a friendship | `204 No Content` |
-| `POST` | `/v1/gifts/send` | Bearer | Send daily gift (max 5/day total, 1/friend/day) | `201 Created` |
-| `POST` | `/v1/gifts/claim` | Bearer | Claim all pending gifts (no daily claim cap) | `200 OK` |
-| `POST` | `/v1/hyper/claim` | Bearer | Claim unlocked 100-day Hyper-Friend rewards | `200 OK` |
+| `DELETE` | `/v1/friends/{friend_id}` | Bearer | Remove a friendship *(preserves earned unclaimed rewards)* | `204 No Content` |
+| `POST` | `/v1/gifts/send` | Bearer | Send daily gift with server-rolled loot (max 5/day, 1/friend/day) | `201 Created` |
+| `POST` | `/v1/gifts/claim` | Bearer | Claim all pending gifts (unlimited claims, advances tiers & Lucky rolls) | `200 OK` |
+| `POST` | `/v1/hyper/claim` | Bearer | Claim unlocked 100-day Hyper-Friend reward bundles | `200 OK` |
+| `POST` | `/v1/lucky/claim` | Bearer | Claim unlocked Lucky-Friend Charm & bonus item bundles | `200 OK` |
 
 > `GET /health` is container-internal for Docker `HEALTHCHECK` and returns a bare `404` if reached through a proxy header (`TRUSTED_IP_HEADER`).
 
----
+<details>
+<summary><b>Sample <code>PATCH /v1/profile</code> &amp; <code>GET /v1/social/state</code> Payloads</b></summary>
 
-## Sample Output (`examples/api_walkthrough.py`)
+<br />
 
-```text
-Target API: [http://127.0.0.1:8080](http://127.0.0.1:8080)
-
-=== 1. Register Alice & Bob (GET /v1/auth/challenge -> POST /v1/auth/register) ===
-[Alice] GET  /v1/auth/challenge -> 200 (difficulty=10 bits)
-[Alice] Solved PoW in 4ms (nonce=1842)
-[Alice] POST /v1/auth/register -> 201
+```json
+// PATCH /v1/profile
 {
-  "user_id": "2c8b0f2e-5f44-4d0e-9e6d-1d9e0f2d7c11",
-  "display_name": "Alice",
-  "tag_code": "4812",
-  "bearer_token": "<redacted-64-char-hex>"
+  "display_name": "Morganite",
+  "trainer_sprite": "red-gen3",
+  "buddy_pokemon": {
+    "species_id": 197,
+    "name": "Umbreon",
+    "shiny": true,
+    "level": 64
+  },
+  "latest_catch": {
+    "species_id": 150,
+    "name": "Mewtwo",
+    "shiny": false,
+    "caught_at": "2026-12-29T12:00:00Z"
+  }
 }
-
-=== 2. ETag Caching (GET /v1/social/state + If-None-Match) ===
-[Bob]   GET  /v1/social/state -> 200 | ETag: "v1-2026-12-29"
-[Bob]   GET  /v1/social/state (If-None-Match: "v1-2026-12-29") -> 304 Not Modified
-
-=== 3. Friend Invite & Redeem ===
-[Alice] POST /v1/friends/invite -> 201
-{
-  "invite_code": "K7M9P2X4Q8",
-  "expires_at": "2026-12-30T15:16:00Z"
-}
-[Bob]   POST /v1/friends/redeem -> 204 No Content
-
-=== 4. Send Gift, Claim Gift & Reciprocate ===
-[Alice] POST /v1/gifts/send -> 201
-{
-  "gifts_sent_today": 1,
-  "daily_gift_send_cap": 5,
-  "streak_days": 0,
-  "hyper_unlocked": false
-}
-[Bob]   POST /v1/gifts/claim -> 200
-{
-  "claimed": [
-    {
-      "gift_id": "9a7d1e40-8b2c-4f0b-91f2-3c4d5e6f7a8b",
-      "sender_id": "2c8b0f2e-5f44-4d0e-9e6d-1d9e0f2d7c11",
-      "reward": {},
-      "new_streak": 1,
-      "streak_broken": false,
-      "hyper_unlocked": false
-    }
-  ]
-}
-
-=== 5. Check Updated State & Hyper Rewards ===
-[Alice] GET  /v1/social/state -> 200 | ETag: "v4-2026-12-29" (Bob streak_days=1)
-[Alice] POST /v1/hyper/claim -> 200 {"rewards": []}
-
-=== 6. Cleanup (DELETE /v1/friends/{friend_id}) ===
-[Alice] DELETE /v1/friends/7e4a... -> 204 No Content
-
-Walkthrough completed successfully!
 ```
+
+```json
+// Friend entry inside GET /v1/social/state
+{
+  "user_id": "11111111-2222-3333-4444-555555555555",
+  "display_name": "Alice",
+  "tag_code": "1337",
+  "trainer_sprite": "red-gen3",
+  "buddy_pokemon": { "species_id": 197, "name": "Umbreon", "shiny": true, "level": 64 },
+  "latest_catch": { "species_id": 150, "name": "Mewtwo", "shiny": false, "caught_at": "2026-12-29T12:00:00Z" },
+  "streak_days": 104,
+  "friendship_days": 104,
+  "friendship_tier": "hyper",
+  "is_hyper_friend": true,
+  "is_lucky_friend": true,
+  "gift_sent_today": false
+}
+```
+
+</details>
 
 ---
 
 ## Self-Hosting (Docker Compose + Cloudflare Tunnel)
 
-1. Copy `.env.example` to `.env` and fill in generated secrets (`chmod 600 .env`). Keeping `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` in `.env` automatically enables `cloudflared` and disables the local port binding.
+1. Copy `.env.example` to `.env` and fill in generated secrets (`chmod 600 .env`). Keeping `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` in `.env` enables `cloudflared` and cleanly resets (`!reset []`) the local host port binding.
 2. Create a Cloudflare Tunnel routing your API hostname to `http://ankimon-api:8080`, and disable **Browser Integrity Check** on that hostname via a Cloudflare Configuration Rule so Python clients are never blocked with `1010`.
 3. Build and start the isolated stack:
-   ```bash
-   docker compose up -d --build
-   docker compose ps
-   ```
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
 
 | Environment Variable | Default | Description |
 | --- | --- | --- |
@@ -153,8 +217,21 @@ Walkthrough completed successfully!
 | `TOKEN_PEPPER` | *(required)* | Server-side secret pepper for token hashing & PoW HMACs |
 | `BIND_ADDR` | `127.0.0.1:8080` | Bind address (`0.0.0.0:8080` inside Docker) |
 | `RUST_LOG` | `info` | `tracing` log filter |
-| `TRUSTED_IP_HEADER` | *(none)* | Reverse proxy IP header (set `CF-Connecting-IP` behind Cloudflare) |
+| `TRUSTED_IP_HEADER` | *(none)* | Reverse proxy IP header (`CF-Connecting-IP` behind Cloudflare) |
 | `POW_DIFFICULTY_BITS` | `18` | Leading zero bits required for registration (`0` disables PoW) |
 | `ANKIMON_CLIENT_HEADER` | *(none)* | Expected `X-Ankimon-Client` value (`404` on mismatch) |
+| `LUCKY_CHANCE_BPS` | `500` | Lucky-Friend daily trigger chance in basis points (`500` = 5%, `10000` = 100%) |
 
-For full endpoint contracts, concurrency conventions, and PR rules, read [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+---
+
+## Contributing
+
+Contributions are welcome! Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) for full endpoint contracts, lock-ordering rules, migration guidelines, and PR checklists. Always run `./scripts/test.sh` before opening a Pull Request.
+
+---
+
+## License
+
+This project is licensed under the [GNU General Public License v3.0](LICENSE).
+
+Pokémon and Pokémon character names are trademarks of Nintendo, Creatures Inc., and GAME FREAK inc. Ankimon is a fan-made, non-commercial open-source project and is not affiliated with Nintendo, The Pokémon Company, or Anki.

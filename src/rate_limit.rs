@@ -26,7 +26,7 @@ impl RateLimiter {
             inner: Arc::new(Mutex::new(HashMap::new())),
             max_requests,
             window,
-            max_entries,
+            max_entries: max_entries.max(1),
         }
     }
 
@@ -34,25 +34,37 @@ impl RateLimiter {
         let now = Instant::now();
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
 
-        // Enforce strict memory ceiling so spoofed/distributed floods cannot OOM the host
+        if let Some(entry) = map.get_mut(key) {
+            if now.duration_since(entry.1) >= self.window {
+                *entry = (1, now);
+                return true;
+            }
+            if entry.0 < self.max_requests {
+                entry.0 += 1;
+                return true;
+            }
+            return false;
+        }
+
+        // Keep memory strictly bounded without ever locking out legitimate new keys:
+        // prune expired windows first, then evict the oldest entries if still at capacity.
         if map.len() >= self.max_entries {
             map.retain(|_, (_, start)| now.duration_since(*start) < self.window);
-            if map.len() >= self.max_entries && !map.contains_key(key) {
-                return false;
+            if map.len() >= self.max_entries {
+                let evict_count = (self.max_entries / 10).max(1);
+                let mut oldest: Vec<(String, Instant)> = map
+                    .iter()
+                    .map(|(k, (_, start))| (k.clone(), *start))
+                    .collect();
+                oldest.sort_by_key(|(_, start)| *start);
+                for (old_key, _) in oldest.into_iter().take(evict_count) {
+                    map.remove(&old_key);
+                }
             }
         }
 
-        let entry = map.entry(key.to_string()).or_insert((0, now));
-        if now.duration_since(entry.1) >= self.window {
-            *entry = (1, now);
-            return true;
-        }
-        if entry.0 < self.max_requests {
-            entry.0 += 1;
-            true
-        } else {
-            false
-        }
+        map.insert(key.to_string(), (1, now));
+        true
     }
 }
 
@@ -132,11 +144,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_new_keys_when_entry_cap_is_full() {
-        let rl = RateLimiter::new(5, Duration::from_secs(60), 2);
+    fn evicts_oldest_entries_without_locking_out_new_users() {
+        let rl = RateLimiter::new(2, Duration::from_secs(60), 2);
         assert!(rl.check("ip-1"));
         assert!(rl.check("ip-2"));
-        assert!(!rl.check("ip-3")); // memory cap reached -> fail closed for new keys
-        assert!(rl.check("ip-1")); // existing key still works within its quota
+        // New legitimate user is accepted by evicting oldest key while memory stays bounded
+        assert!(rl.check("ip-3"));
+        assert!(rl.check("ip-3"));
+        // And ip-3 is still strictly rate-limited after hitting its own quota
+        assert!(!rl.check("ip-3"));
     }
 }

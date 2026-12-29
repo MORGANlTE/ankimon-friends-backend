@@ -28,6 +28,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    ports: !reset []
     environment:
       DATABASE_URL: postgres://ankimon:${POSTGRES_PASSWORD}@postgres:5432/ankimon
       TOKEN_PEPPER: ${TOKEN_PEPPER:?set TOKEN_PEPPER in .env}
@@ -36,6 +37,7 @@ services:
       TRUSTED_IP_HEADER: CF-Connecting-IP
       POW_DIFFICULTY_BITS: ${POW_DIFFICULTY_BITS:-18}
       ANKIMON_CLIENT_HEADER: ${ANKIMON_CLIENT_HEADER:?set ANKIMON_CLIENT_HEADER in .env}
+      LUCKY_CHANCE_BPS: ${LUCKY_CHANCE_BPS:-500}
     networks:
       - db_internal
       - tunnel_net
