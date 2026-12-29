@@ -40,8 +40,8 @@ Alternatively, open the repo in **VS Code Dev Containers** or **GitHub Codespace
   * Cumulative Friendship Tiers, Daily Flames & Lucky Friends:
     * Cumulative `friendship_days` advance at most **+1 day per UTC day** when a gift is claimed or an unclaimed gift is reciprocated — missing a day never resets tier progress to `0`.
     * Snapchat-style `flame_days` track consecutive daily exchanges (`flame_at_risk: true` when exchanged yesterday but not yet today; resets to `0` after a missed UTC day).
-    * Tiers: **Good** (`1–6d`), **Great** (`7–29d`), **Ultra** (`30–99d`), **Hyper** (`100+d`, one-time Master Ball + 400¥ bundle), each with weighted percentage loot tables calibrated to Ankimon's 400-coin daily cap.
-    * Once **Hyper Friend**, the first daily exchange rolls a configurable chance (`LUCKY_CHANCE_BPS`, default `500` = 5%) to unlock **Lucky Friends** and grant both trainers a claimable Lucky Charm / Lucky Trade bundle (`POST /v1/lucky/claim`).
+    * Tiers: **Good** (`1–6d`), **Great** (`7–29d`), **Ultra** (`30–99d`), **Hyper** (`100+d`, one-time Master Ball + 200–350¥ bundle), each with weighted loot tables and randomized Pokédollar ranges calibrated for ~5 gifts/day against Ankimon's 400-coin daily cap.
+    * Once **Hyper Friend**, the first daily exchange rolls a configurable chance (`LUCKY_CHANCE_BPS`, default `500` = 5%) to unlock **Lucky Friends** and grant both trainers a claimable Lucky Charm / Lucky Trade bundle (`POST /v1/lucky/claim`: `1× Ultra Ball` + `50–100¥`).
     * Already-sent `daily_gifts` survive unfriending (`hyper_friend_rewards` and `lucky_friend_rewards` cascade-delete with the friendship), and claimed rows are pruned 30 days after being claimed.
   * Bandwidth-friendly polling via `ETag` (`"v<state_version>-<YYYY-MM-DD>"`) and `304 Not Modified`.
 
@@ -57,7 +57,8 @@ Alternatively, open the repo in **VS Code Dev Containers** or **GitHub Codespace
 | `src/rate_limit.rs` | Fail-closed 50k-entry DDoS-bounded fixed-window rate limiters (per-IP before auth/DB, per-user after auth, and per-user profile edits) |
 | `src/cleanup.rs` | Batched hourly maintenance: prunes expired invites (>7d), daily gifts & Lucky rewards (claimed/unclaimed >30d, clearing stale Lucky flags), and Hyper rewards (claimed >30d or unclaimed >90d) |
 | `src/error.rs` | `AppError` to HTTP status + `{"error": "..."}` JSON mapping |
-| `migrations/` | Numbered PostgreSQL migrations (`0001_init.sql`, `0002_social_extensions.sql`, embedded via `sqlx::migrate!`) |
+| `migrations/` | Unified PostgreSQL schema (`0001_init.sql`, embedded via `sqlx::migrate!`) |
+| `scripts/deploy.sh` | Pre-deploy helper: runs `./scripts/test.sh` before `docker compose up -d --build` |
 | `tests/api_tests.rs` | End-to-end `#[sqlx::test]` integration suite (isolated DB per test) |
 
 ### Middleware & Request Lifecycle

@@ -745,14 +745,18 @@ async fn hyper_and_lucky_rewards_claim_cleanup_and_unfriend_cascade(db: PgPool) 
     assert_eq!(alice_state["unclaimed_hyper_rewards"], 1);
     assert_eq!(alice_state["unclaimed_lucky_rewards"], 1);
 
-    // Both Alice and Bob claim their Hyper + Lucky rewards (including lucky_trade flag)
+    // Both Alice and Bob claim their Hyper + Lucky rewards (including lucky_trade flag & random cash ranges)
     for tok in [&alice_tok, &bob_tok] {
         let (s_h1, _, h1) =
             send_json(&app, Method::POST, "/v1/hyper/claim", Some(tok), None, None).await;
         assert_eq!(s_h1, StatusCode::OK);
         assert_eq!(h1["rewards"].as_array().unwrap().len(), 1);
         assert_eq!(h1["rewards"][0]["tier"], "hyper_friend");
-        assert_eq!(h1["rewards"][0]["cash"], 400);
+        let hyper_cash = h1["rewards"][0]["cash"].as_u64().unwrap();
+        assert!(
+            (200..=350).contains(&hyper_cash),
+            "hyper cash out of range: {h1}"
+        );
 
         let (s_l1, _, l1) =
             send_json(&app, Method::POST, "/v1/lucky/claim", Some(tok), None, None).await;
@@ -761,7 +765,11 @@ async fn hyper_and_lucky_rewards_claim_cleanup_and_unfriend_cascade(db: PgPool) 
         assert_eq!(l1["rewards"][0]["reward"]["type"], "lucky_charm");
         assert_eq!(l1["rewards"][0]["reward"]["lucky_trade"], true);
         assert_eq!(l1["rewards"][0]["reward"]["iv_floor"], 12);
-        assert_eq!(l1["rewards"][0]["reward"]["cash"], 150);
+        let lucky_cash = l1["rewards"][0]["reward"]["cash"].as_u64().unwrap();
+        assert!(
+            (50..=100).contains(&lucky_cash),
+            "lucky cash out of range: {l1}"
+        );
 
         // Second claim returns empty
         let (_, _, h2) =

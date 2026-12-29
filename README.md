@@ -62,22 +62,22 @@ In parallel, **`flame_days`** tracks your consecutive daily exchange streak:
 - If you exchanged yesterday but haven't exchanged yet today, `GET /v1/social/state` sets `flame_at_risk: true` so the client can show a warning indicator before UTC midnight.
 - Missing a full UTC day resets `flame_days` back to `0` (`1` on the next exchange) without touching your cumulative `friendship_days` or tier.
 
-Reward tables are calibrated to Ankimon's **400-coin daily study cap** and Mart prices — higher tiers keep grounded common rolls (like 100–150¥ or a Poké/Great Ball) while unlocking weighted percentage chances for rare items:
+Reward tables are calibrated for **~5 gifts received/day** against Ankimon's **400-coin daily study cap** and Mart prices — Pokédollar drops roll a random amount inside a range, keeping daily gift income a fun bonus (~50–105¥/day average cash) while unlocking rare item hits at higher tiers:
 
-| Tier | `friendship_tier` | Cumulative Days | Common Drops | Rare / Jackpot Odds |
+| Tier | `friendship_tier` | Cumulative Days | Common / Uncommon Drops | Rare / Jackpot Odds |
 | --- | --- | --- | --- | --- |
-| **Good Friend** | `good` | `1–6` | 50¥ (35%), Poké Ball (25%), Oran Berry (20%), Potion (15%) | 100¥ (5%) |
-| **Great Friend** | `great` | `7–29` | 75¥ (30%), Poké Ball (25%), Potion (18%), Sitrus Berry (12%) | Great Ball (10%), Super Potion (5%) |
-| **Ultra Friend** | `ultra` | `30–99` | 100¥ (28%), Poké Ball (22%), Great Ball (18%), Sitrus Berry (12%), Super Potion (10%) | Ultra Ball (6%), Hyper Potion (3%), **Rare Candy (1%)** |
-| **Hyper Friend** | `hyper` | `100+` | 150¥ (25%), Great Ball (20%), Sitrus Berry (18%), Super Potion (15%) | Ultra Ball (12%), Hyper Potion (5%), Revive (3%), **Rare Candy (2%)** |
+| **Good Friend** | `good` | `1–6` | **10–25¥** (45%), Oran Berry (28%), **25–45¥** (14%), Poké Ball (8%) | Potion (5%) |
+| **Great Friend** | `great` | `7–29` | **15–35¥** (40%), Oran Berry (22%), Sitrus Berry (16%), Poké Ball (10%), Potion (7%) | Great Ball (3%), Super Potion (2%) |
+| **Ultra Friend** | `ultra` | `30–99` | **25–55¥** (40%), Sitrus Berry (22%), Poké Ball (15%), Potion (10%), Great Ball (6%) | Super Potion (3.5%), Ultra Ball (2%), Hyper Potion (1%), **Rare Candy (0.5%)** |
+| **Hyper Friend** | `hyper` | `100+` | **35–75¥** (38%), Sitrus Berry (20%), Poké Ball (14%), Great Ball (10%), Super Potion (7%) | Ultra Ball (5%), Hyper Potion (3%), Revive (2%), **Rare Candy (1%)** |
 
-- **Hyper-Friend One-Time Milestone (`100` days):** Unlocks a one-time bundle of **1× Master Ball + 400¥** (matching 1 day's study cash) for both trainers, plus **Lucky Friends** eligibility.
+- **Hyper-Friend One-Time Milestone (`100` days):** Unlocks a one-time bundle of **1× Master Ball + 200–350¥** for both trainers, plus **Lucky Friends** eligibility.
 
 ### Lucky Friends & Lucky Trades
 
 Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchange on a new UTC day rolls a configurable chance (default **5%** / `LUCKY_CHANCE_BPS=500`) to become **Lucky Friends**:
 
-- Both trainers see `is_lucky_friend: true` and receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm / Lucky Trade** boost (`lucky_trade: true`, `iv_floor: 12`, `xp_multiplier: 1.5`) plus **1× Ultra Ball** and **150¥**.
+- Both trainers see `is_lucky_friend: true` and receive an unclaimed reward in `POST /v1/lucky/claim`: a **Lucky Charm / Lucky Trade** boost (`lucky_trade: true`, `iv_floor: 12`, `xp_multiplier: 1.5`) plus **1× Ultra Ball** and **50–100¥**.
 - Once both friends have claimed their Lucky reward, `is_lucky_friend` resets so the pair can become Lucky Friends again on a future day.
 - Already-sent `daily_gifts` survive unfriending (`ON DELETE CASCADE` applies only to friendship-scoped `hyper_friend_rewards` and `lucky_friend_rewards`), and claimed rows are pruned cleanly 30 days later.
 
@@ -208,12 +208,13 @@ All `/v1/*` requests must include:
 
 1. Copy `.env.example` to `.env` and fill in generated secrets (`chmod 600 .env`). Keeping `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` in `.env` enables `cloudflared` and cleanly resets (`!reset []`) the local host port binding.
 2. Create a Cloudflare Tunnel routing your API hostname to `http://ankimon-api:8080`, and disable **Browser Integrity Check** on that hostname via a Cloudflare Configuration Rule so Python clients are never blocked with `1010`.
-3. Build and start the isolated stack:
+3. Run the pre-deploy test suite and build/start the isolated stack:
 
 ```bash
-docker compose up -d --build
-docker compose ps
+./scripts/deploy.sh
 ```
+
+*(Runs `./scripts/test.sh` against an ephemeral Postgres container and only runs `docker compose up -d --build` if all checks pass. GitHub Actions CI also runs the full test suite plus a live Docker container smoke test on every push, PR, and release tag.)*
 
 | Environment Variable | Default | Description |
 | --- | --- | --- |
