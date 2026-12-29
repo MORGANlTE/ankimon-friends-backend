@@ -98,7 +98,7 @@ Once two trainers reach **Hyper Friend** (`100+` days), their first daily exchan
 
 - **DDoS-Safe Rate Limiting & Memory Guardrail:** Enforces **120 req/min** per IP (pre-auth), **60 req/min** per authenticated `user_id` (`src/auth.rs`), **5 req/hour** per IP on registration, and **15 req/10 min** per user on `PATCH /v1/profile`. Each in-memory limiter enforces a strict **50,000 simultaneous unique-key ceiling** per window (pruning expired entries and failing closed if saturated) so spoofed/distributed floods cannot OOM the host.
 - **Deadlock-Free Transactions:** Every multi-user transaction acquires `social_users` row locks in canonical ascending UUID order before touching `friend_invites`, `friendships`, or `daily_gifts`.
-- **Batched Maintenance:** Hourly background maintenance prunes expired invites (`>7d`), aged gifts (`>30d`), and already-claimed Hyper/Lucky rewards (`>30d`) in bounded 500-row batches so Postgres never holds long table locks.
+- **Batched Maintenance & Automatic Reward Expiry:** Hourly background maintenance prunes expired invites (`>7d`), daily gifts & Lucky-Friend rewards (claimed or unclaimed `>30d`, clearing stale Lucky flags so pairs can roll again), and Hyper-Friend milestone rewards (claimed `>30d` or unclaimed `>90d`) in bounded 500-row batches so Postgres never holds long table locks.
 
 ---
 

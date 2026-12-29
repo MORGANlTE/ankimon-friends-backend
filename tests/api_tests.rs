@@ -1243,3 +1243,100 @@ async fn enforces_50_friend_cap_and_allows_adding_after_unfriend(db: PgPool) {
     .await;
     assert_eq!(s_ok, StatusCode::NO_CONTENT);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn cleanup_expires_unclaimed_gifts_lucky_and_hyper_rewards(db: PgPool) {
+    let app = test_app(db.clone());
+    let (alice_id, alice_tok) = register_user(&app, "Alice").await;
+    let (bob_id, bob_tok) = register_user(&app, "Bob").await;
+    befriend(&app, &alice_tok, &bob_tok).await;
+
+    let a_uuid = Uuid::parse_str(&alice_id).unwrap();
+    let b_uuid = Uuid::parse_str(&bob_id).unwrap();
+    let (u_a, u_b) = canonical_pair(a_uuid, b_uuid);
+
+    // Seed an active Lucky Friend flag aged 31 days + unclaimed gift (31d),
+    // unclaimed Lucky reward (31d), and two unclaimed Hyper rewards (60d fresh vs 91d expired).
+    sqlx::query(
+        "UPDATE friendships
+         SET streak_days = 100,
+             hyper_unlocked_at = NOW() - INTERVAL '91 days',
+             lucky_unlocked_at = NOW() - INTERVAL '31 days'
+         WHERE user_a_id = $1 AND user_b_id = $2",
+    )
+    .bind(u_a)
+    .bind(u_b)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO daily_gifts (gift_id, sender_id, recipient_id, utc_day, reward_payload, created_at)
+         VALUES ($1, $2, $3, (CURRENT_DATE - 31), '{\"cash\":50}'::jsonb, NOW() - INTERVAL '31 days')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(a_uuid)
+    .bind(b_uuid)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO lucky_friend_rewards (reward_id, user_a_id, user_b_id, recipient_id, partner_id, reward_payload, created_at)
+         VALUES ($1, $2, $3, $4, $5, '{\"type\":\"lucky_charm\",\"lucky_trade\":true}'::jsonb, NOW() - INTERVAL '31 days')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(u_a)
+    .bind(u_b)
+    .bind(a_uuid)
+    .bind(b_uuid)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Alice's Hyper reward is 91 days old (should expire); Bob's is 60 days old (should stay)
+    sqlx::query(
+        "INSERT INTO hyper_friend_rewards (user_a_id, user_b_id, recipient_id, reward_payload, created_at)
+         VALUES ($1, $2, $3, '{\"tier\":\"hyper_friend\"}'::jsonb, NOW() - INTERVAL '91 days'),
+                ($1, $2, $4, '{\"tier\":\"hyper_friend\"}'::jsonb, NOW() - INTERVAL '60 days')",
+    )
+    .bind(u_a)
+    .bind(u_b)
+    .bind(a_uuid)
+    .bind(b_uuid)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let stats = cleanup::prune_old_records(&db).await.unwrap();
+    assert_eq!(stats.gifts_deleted, 1);
+    assert_eq!(stats.lucky_rewards_deleted, 1);
+    assert_eq!(stats.hyper_rewards_deleted, 1);
+    assert_eq!(stats.stale_lucky_flags_cleared, 1);
+
+    // Bob's 60-day unclaimed Hyper reward is still claimable, while Alice's 91-day one expired
+    let (_, _, alice_state) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&alice_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(alice_state["unclaimed_hyper_rewards"], 0);
+    assert_eq!(alice_state["unclaimed_lucky_rewards"], 0);
+    assert_eq!(alice_state["friends"][0]["is_lucky_friend"], false);
+
+    let (_, _, bob_state) = send_json(
+        &app,
+        Method::GET,
+        "/v1/social/state",
+        Some(&bob_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(bob_state["unclaimed_gifts"].as_array().unwrap().len(), 0);
+    assert_eq!(bob_state["unclaimed_hyper_rewards"], 1);
+}

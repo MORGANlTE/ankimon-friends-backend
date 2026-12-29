@@ -20,10 +20,14 @@ ALTER TABLE friendships
 ALTER TABLE friendships
     ADD CONSTRAINT chk_flame_non_neg CHECK (flame_days >= 0);
 
--- 3. Cleanup index for already-claimed Hyper-Friend rewards (keeps original ON DELETE CASCADE)
+-- 3. Cleanup indexes for Hyper-Friend rewards (keeps original ON DELETE CASCADE)
 CREATE INDEX IF NOT EXISTS idx_hyper_rewards_claimed_cleanup
     ON hyper_friend_rewards (claimed_at)
     WHERE claimed_at IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_hyper_rewards_unclaimed_expiry
+    ON hyper_friend_rewards (created_at)
+    WHERE claimed_at IS NULL;
 
 -- 4. Lucky-Friend / Lucky-Trade rewards (repeatable per Hyper-Friend pair, cascade on unfriend)
 CREATE TABLE IF NOT EXISTS lucky_friend_rewards (
@@ -56,3 +60,7 @@ CREATE INDEX IF NOT EXISTS idx_lucky_rewards_pair_unclaimed
 CREATE INDEX IF NOT EXISTS idx_lucky_rewards_claimed_cleanup
     ON lucky_friend_rewards (claimed_at)
     WHERE claimed_at IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_lucky_rewards_unclaimed_expiry
+    ON lucky_friend_rewards (created_at)
+    WHERE claimed_at IS NULL;

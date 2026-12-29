@@ -32,6 +32,7 @@ pub struct PruneStats {
     pub gifts_deleted: u64,
     pub hyper_rewards_deleted: u64,
     pub lucky_rewards_deleted: u64,
+    pub stale_lucky_flags_cleared: u64,
 }
 
 async fn delete_in_batches(db: &PgPool, sql: &str) -> Result<u64, sqlx::Error> {
@@ -50,8 +51,10 @@ async fn delete_in_batches(db: &PgPool, sql: &str) -> Result<u64, sqlx::Error> {
     Ok(total)
 }
 
-/// Prunes old records in bounded batches until caught up (up to `MAX_BATCHES_PER_TICK`).
-/// Never deletes unclaimed Hyper-Friend or Lucky-Friend rewards.
+/// Prunes expired invites, aged/unclaimed gifts (>30d), aged/unclaimed Lucky rewards (>30d),
+/// and aged/unclaimed Hyper rewards (claimed >30d or unclaimed >90d) in bounded batches.
+/// Also clears `friendships.lucky_unlocked_at` when all unclaimed Lucky rewards for a pair
+/// have expired so the pair can become Lucky Friends again.
 pub async fn prune_old_records(db: &PgPool) -> Result<PruneStats, sqlx::Error> {
     let invites_deleted = delete_in_batches(
         db,
@@ -70,7 +73,7 @@ pub async fn prune_old_records(db: &PgPool) -> Result<PruneStats, sqlx::Error> {
          WHERE ctid IN (
              SELECT ctid FROM daily_gifts
              WHERE (claimed_at IS NOT NULL AND claimed_at < NOW() - INTERVAL '30 days')
-                OR created_at < NOW() - INTERVAL '30 days'
+                OR (claimed_at IS NULL AND created_at < NOW() - INTERVAL '30 days')
              LIMIT $1
          )",
     )
@@ -81,7 +84,8 @@ pub async fn prune_old_records(db: &PgPool) -> Result<PruneStats, sqlx::Error> {
         "DELETE FROM hyper_friend_rewards
          WHERE ctid IN (
              SELECT ctid FROM hyper_friend_rewards
-             WHERE claimed_at IS NOT NULL AND claimed_at < NOW() - INTERVAL '30 days'
+             WHERE (claimed_at IS NOT NULL AND claimed_at < NOW() - INTERVAL '30 days')
+                OR (claimed_at IS NULL AND created_at < NOW() - INTERVAL '90 days')
              LIMIT $1
          )",
     )
@@ -92,7 +96,27 @@ pub async fn prune_old_records(db: &PgPool) -> Result<PruneStats, sqlx::Error> {
         "DELETE FROM lucky_friend_rewards
          WHERE ctid IN (
              SELECT ctid FROM lucky_friend_rewards
-             WHERE claimed_at IS NOT NULL AND claimed_at < NOW() - INTERVAL '30 days'
+             WHERE (claimed_at IS NOT NULL AND claimed_at < NOW() - INTERVAL '30 days')
+                OR (claimed_at IS NULL AND created_at < NOW() - INTERVAL '30 days')
+             LIMIT $1
+         )",
+    )
+    .await?;
+
+    let stale_lucky_flags_cleared = delete_in_batches(
+        db,
+        "UPDATE friendships
+         SET lucky_unlocked_at = NULL
+         WHERE ctid IN (
+             SELECT f.ctid FROM friendships f
+             WHERE f.lucky_unlocked_at IS NOT NULL
+               AND f.lucky_unlocked_at < NOW() - INTERVAL '30 days'
+               AND NOT EXISTS (
+                   SELECT 1 FROM lucky_friend_rewards l
+                   WHERE l.user_a_id = f.user_a_id
+                     AND l.user_b_id = f.user_b_id
+                     AND l.claimed_at IS NULL
+               )
              LIMIT $1
          )",
     )
@@ -103,12 +127,14 @@ pub async fn prune_old_records(db: &PgPool) -> Result<PruneStats, sqlx::Error> {
         gifts_deleted,
         hyper_rewards_deleted,
         lucky_rewards_deleted,
+        stale_lucky_flags_cleared,
     };
 
     if stats.invites_deleted > 0
         || stats.gifts_deleted > 0
         || stats.hyper_rewards_deleted > 0
         || stats.lucky_rewards_deleted > 0
+        || stats.stale_lucky_flags_cleared > 0
     {
         tracing::info!(?stats, "pruned old social records");
     }

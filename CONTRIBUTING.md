@@ -55,7 +55,7 @@ Alternatively, open the repo in **VS Code Dev Containers** or **GitHub Codespace
 | `src/auth.rs` | 256-bit hex Bearer token generation, peppered SHA-256 hashing, `AuthUser` extractor (60 req/min per user) |
 | `src/stealth.rs` | Stateless HMAC-SHA256 Proof-of-Work challenges, fail-closed 50k-entry replay store, `X-Ankimon-Client` middleware, bare `404` fallback |
 | `src/rate_limit.rs` | Fail-closed 50k-entry DDoS-bounded fixed-window rate limiters (per-IP before auth/DB, per-user after auth, and per-user profile edits) |
-| `src/cleanup.rs` | Batched hourly maintenance: prunes expired invites (>7d), aged gifts (>30d), and already-claimed Hyper/Lucky rewards (>30d) |
+| `src/cleanup.rs` | Batched hourly maintenance: prunes expired invites (>7d), daily gifts & Lucky rewards (claimed/unclaimed >30d, clearing stale Lucky flags), and Hyper rewards (claimed >30d or unclaimed >90d) |
 | `src/error.rs` | `AppError` to HTTP status + `{"error": "..."}` JSON mapping |
 | `migrations/` | Numbered PostgreSQL migrations (`0001_init.sql`, `0002_social_extensions.sql`, embedded via `sqlx::migrate!`) |
 | `tests/api_tests.rs` | End-to-end `#[sqlx::test]` integration suite (isolated DB per test) |
