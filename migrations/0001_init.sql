@@ -2,13 +2,13 @@
 -- Ankimon Social API — Initial Schema (PostgreSQL)
 -- ============================================================================
 
--- 1. Trainer-Profiles (Zero-PII: keine emails, keine clear-data)
+-- 1. Trainer-Profiles (Zero-PII: no emails, no cleartext tokens)
 CREATE TABLE social_users (
     user_id        UUID PRIMARY KEY,
-    token_hash     BYTEA NOT NULL UNIQUE,           -- SHA-256(pepper || raw_bearer_token)
-    display_name   VARCHAR(24) NOT NULL,            -- z. B. "liwoe"
-    tag_code       CHAR(4) NOT NULL,                -- z. B. "0420" -> eindeutig als liwoe#0420
-    state_version  BIGINT NOT NULL DEFAULT 1,       -- wird bei jeder Änderung erhöht -> perfekter ETag!
+    token_hash     BYTEA NOT NULL UNIQUE,           -- SHA-256(pepper || ":" || raw_bearer_token)
+    display_name   VARCHAR(24) NOT NULL,
+    tag_code       CHAR(4) NOT NULL,
+    state_version  BIGINT NOT NULL DEFAULT 1,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
@@ -17,9 +17,9 @@ CREATE TABLE social_users (
     CONSTRAINT chk_tag_code_format  CHECK (tag_code ~ '^[0-9]{4}$')
 );
 
--- 2. Einladungs-Codes (verhindert User-Enumeration)
+-- 2. Friend Invites (prevents user enumeration)
 CREATE TABLE friend_invites (
-    invite_code    VARCHAR(16) PRIMARY KEY,         -- kryptografisch zufällig (z. B. Base32)
+    invite_code    VARCHAR(16) PRIMARY KEY,
     creator_id     UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
     expires_at     TIMESTAMPTZ NOT NULL,
     redeemed_by_id UUID REFERENCES social_users(user_id) ON DELETE SET NULL,
@@ -29,56 +29,78 @@ CREATE TABLE friend_invites (
     CONSTRAINT chk_invite_not_self CHECK (redeemed_by_id IS NULL OR redeemed_by_id <> creator_id)
 );
 
-CREATE INDEX idx_friend_invites_creator ON friend_invites (creator_id, expires_at);
+CREATE INDEX idx_friend_invites_active_creator
+    ON friend_invites (creator_id, expires_at)
+    WHERE redeemed_by_id IS NULL;
 
--- 3. Freundschaften + Gift-Streak + Hyper-Friend-Status
---    Kanonische Ordnung (user_a_id < user_b_id) verhindert doppelte Paare (A,B) und (B,A).
+CREATE INDEX idx_friend_invites_expires
+    ON friend_invites (expires_at);
+
+-- 3. Friendships + Gift Streak + Hyper-Friend Status
+--    Canonical order (user_a_id < user_b_id) prevents duplicate pairs.
 CREATE TABLE friendships (
     user_a_id             UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
     user_b_id             UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
     streak_days           INTEGER NOT NULL DEFAULT 0,
-    last_exchange_utc_day DATE,                     -- UTC-Datum des letzten erfolgreichen Austauschs
-    hyper_unlocked_at     TIMESTAMPTZ,              -- gesetzt, sobald streak_days >= 30 erreicht
+    last_exchange_utc_day DATE,
+    hyper_unlocked_at     TIMESTAMPTZ,              -- set once streak_days >= 100
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     PRIMARY KEY (user_a_id, user_b_id),
-    CONSTRAINT chk_friendship_order  CHECK (user_a_id < user_b_id),
-    CONSTRAINT chk_streak_non_neg    CHECK (streak_days >= 0)
+    CONSTRAINT chk_friendship_order CHECK (user_a_id < user_b_id),
+    CONSTRAINT chk_streak_non_neg   CHECK (streak_days >= 0)
 );
 
--- Schnelle Abfrage "Alle Freunde von User X" in beide Richtungen
 CREATE INDEX idx_friendships_user_b ON friendships (user_b_id);
+CREATE INDEX idx_friendships_active_streak
+    ON friendships (last_exchange_utc_day)
+    WHERE streak_days > 0;
 
--- 4. Tägliche Geschenke (idempotent pro Sender, Empfänger und UTC-Tag)
+-- 4. Daily Gifts (max 1 per sender->recipient per UTC day; max 5 sent per UTC day enforced in API)
 CREATE TABLE daily_gifts (
-    gift_id        UUID PRIMARY KEY,
-    sender_id      UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
-    recipient_id   UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
-    utc_day        DATE NOT NULL,                   -- verhindert >1 Geschenk pro Freund & Tag
-    reward_payload JSONB NOT NULL,                  -- serverseitig gewürfelt (Items / XP / Cash)
-    claimed_at     TIMESTAMPTZ,                     -- NULL = noch nicht abgeholt
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    gift_id                 UUID PRIMARY KEY,
+    sender_id               UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
+    recipient_id            UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
+    utc_day                 DATE NOT NULL,
+    reward_payload          JSONB NOT NULL DEFAULT '{}'::jsonb, -- client-resolved for now
+    claimed_at              TIMESTAMPTZ,
+    reciprocated_at         TIMESTAMPTZ,                        -- set if recipient sends back within 24h
+    streak_broken_processed BOOLEAN NOT NULL DEFAULT FALSE,     -- prevents an old expired gift from breaking future streaks
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     CONSTRAINT uq_daily_gifts_once_per_day UNIQUE (sender_id, recipient_id, utc_day),
     CONSTRAINT chk_gift_not_self           CHECK (sender_id <> recipient_id)
 );
 
--- Partial Index: extrem schnell für "alle offenen Geschenke eines Users"
+-- Fast inbox lookup for unclaimed gifts
 CREATE INDEX idx_daily_gifts_unclaimed
     ON daily_gifts (recipient_id, created_at)
     WHERE claimed_at IS NULL;
 
--- Index für das serverseitige Tages-Cap (z. B. max. 10 abgeholte Geschenke pro UTC-Tag)
-CREATE INDEX idx_daily_gifts_claimed_day
-    ON daily_gifts (recipient_id, utc_day)
+-- Fast enforcement of max 5 gifts sent per UTC day
+CREATE INDEX idx_daily_gifts_sender_day
+    ON daily_gifts (sender_id, utc_day);
+
+-- Fast 24h reciprocity and expiry checks between a pair
+CREATE INDEX idx_daily_gifts_pair_unreciprocated
+    ON daily_gifts (sender_id, recipient_id, created_at)
+    WHERE reciprocated_at IS NULL AND streak_broken_processed = FALSE;
+
+-- Fast background cleanup of expired unclaimed / old claimed gifts
+CREATE INDEX idx_daily_gifts_unprocessed_expiry
+    ON daily_gifts (created_at)
+    WHERE claimed_at IS NULL AND reciprocated_at IS NULL AND streak_broken_processed = FALSE;
+
+CREATE INDEX idx_daily_gifts_claimed_cleanup
+    ON daily_gifts (claimed_at)
     WHERE claimed_at IS NOT NULL;
 
--- 5. Hyper-Friend-Belohnungen (1x pro User und Freundschaft einlösbar)
+-- 5. Hyper-Friend Rewards (claimable once per user per friendship)
 CREATE TABLE hyper_friend_rewards (
     user_a_id      UUID NOT NULL,
     user_b_id      UUID NOT NULL,
     recipient_id   UUID NOT NULL REFERENCES social_users(user_id) ON DELETE CASCADE,
-    reward_payload JSONB NOT NULL,                  -- z. B. {"type": "legendary_encounter", "species_id": ...}
+    reward_payload JSONB NOT NULL DEFAULT '{}'::jsonb, -- client-resolved for now
     claimed_at     TIMESTAMPTZ,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 

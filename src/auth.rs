@@ -40,7 +40,7 @@ impl FromRequestParts<AppState> for AuthUser {
         let raw_token = header
             .strip_prefix("Bearer ")
             .map(str::trim)
-            .filter(|t| t.len() == 64)
+            .filter(|t| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or(AppError::Unauthorized)?;
 
         let token_hash = hash_token(&state.token_pepper, raw_token);
@@ -53,7 +53,7 @@ impl FromRequestParts<AppState> for AuthUser {
         .await?
         .ok_or(AppError::Unauthorized)?;
 
-        if !state.rate_limiter.check(&user_id.to_string()) {
+        if !state.user_rate_limiter.check(&user_id.to_string()) {
             return Err(AppError::TooManyRequests);
         }
 
