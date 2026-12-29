@@ -36,27 +36,18 @@ Spins up an ephemeral, RAM-only PostgreSQL container on port `5433`, checks form
 ./scripts/test.sh
 ```
 
+
 ### 3. Run the API Locally & Execute the Walkthrough Example
-In terminal 1, start local Postgres and the backend:
+No `.env` file or Cloudflare token is needed for local development:
 ```bash
-docker compose -f docker-compose.test.yml up -d --wait
+# Starts Postgres + ankimon-api on [http://127.0.0.1:8080](http://127.0.0.1:8080) (client header: dev-local)
+docker compose up -d --build
 
-DATABASE_URL="postgres://postgres:testpassword@127.0.0.1:5433/ankimon_test" \
-TOKEN_PEPPER="local-dev-pepper" \
-BIND_ADDR="127.0.0.1:8080" \
-POW_DIFFICULTY_BITS=10 \
-ANKIMON_CLIENT_HEADER="dev-local" \
-cargo run
-```
-
-In terminal 2, run the zero-dependency Python walkthrough (registers Alice & Bob, solves PoW, tests `ETag` `304`, exchanges invites & gifts, claims rewards, and unfriends):
-```bash
+# Run the zero-dependency Python walkthrough against your local server
 python3 examples/api_walkthrough.py
-```
 
-Stop the local test database when finished:
-```bash
-docker compose -f docker-compose.test.yml down -v
+# Stop and wipe local dev data when finished
+docker compose down -v
 ```
 
 ---
@@ -148,7 +139,7 @@ Walkthrough completed successfully!
 
 ## Self-Hosting (Docker Compose + Cloudflare Tunnel)
 
-1. Copy `.env.example` to `.env` and fill in generated secrets (`chmod 600 .env`).
+1. Copy `.env.example` to `.env` and fill in generated secrets (`chmod 600 .env`). Keeping `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` in `.env` automatically enables `cloudflared` and disables the local port binding.
 2. Create a Cloudflare Tunnel routing your API hostname to `http://ankimon-api:8080`, and disable **Browser Integrity Check** on that hostname via a Cloudflare Configuration Rule so Python clients are never blocked with `1010`.
 3. Build and start the isolated stack:
    ```bash

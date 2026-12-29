@@ -283,13 +283,19 @@ What `./scripts/test.sh` runs (identical to GitHub Actions CI):
 5. Tears down and removes the test container automatically on exit.
 
 ### Running a Local Backend for Add-on Development
-If you are building Anki add-on features and want a live local server at `http://127.0.0.1:8080`:
+No `.env` file or Cloudflare token is needed locally.
 
+**Option A — Docker (fastest, zero setup):**
 ```bash
-# 1. Start local test Postgres
+docker compose up -d --build
+python3 examples/api_walkthrough.py
+```
+The API is available at `http://127.0.0.1:8080` with `X-Ankimon-Client: dev-local` and `POW_DIFFICULTY_BITS=10`. Tear down with `docker compose down -v`.
+
+**Option B — `cargo run` (fast Rust iteration):**
+```bash
 docker compose -f docker-compose.test.yml up -d --wait
 
-# 2. Run the API locally (PoW disabled for convenience; set POW_DIFFICULTY_BITS=10 to test PoW)
 DATABASE_URL="postgres://postgres:testpassword@127.0.0.1:5433/ankimon_test" \
 TOKEN_PEPPER="local-dev-pepper" \
 BIND_ADDR="127.0.0.1:8080" \
@@ -297,12 +303,6 @@ POW_DIFFICULTY_BITS=0 \
 ANKIMON_CLIENT_HEADER="dev-local" \
 cargo run
 ```
-
-When finished, stop the local DB with:
-```bash
-docker compose -f docker-compose.test.yml down -v
-```
-
 ---
 
 ## 5. Pull Request Guidelines
